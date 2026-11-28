@@ -481,12 +481,9 @@ app.post('/api/register', asyncHandler(async (req, res) => {
   catch (error) { return res.status(400).json({ error: error.message }); }
   if (!identityStorage.configured) return res.status(503).json({ error: 'تخزين مستندات الهوية غير مفعّل. لم يتم إنشاء الحساب حتى لا تضيع مستنداتك.' });
 
-  if (!validNationalId(nationalId) || !fullName || !phone) {
-    return res.status(400).json({ error: 'تحقق من نوع الحساب والاسم ورقم البطاقة والجوال' });
-  }
-
   const client = await pool.connect();
   const uploadedIdentityKeys = [];
+  let commitAttempted = false;
   try {
     await client.query('BEGIN');
     const policies = await getApprovalPolicies(client);
@@ -548,18 +545,31 @@ app.post('/api/register', asyncHandler(async (req, res) => {
       );
     }
     await client.query(`UPDATE mesh_accounts SET verification_status='documents_submitted' WHERE id=$1`, [id]);
+    commitAttempted = true;
     await client.query('COMMIT');
-    await audit(null, `${requestedRole}_registration`, id, { approvalMode: selectedMode, verificationStatus: 'documents_submitted', documentCount: identityDocuments.length });
+    try {
+      await audit(null, `${requestedRole}_registration`, id, { approvalMode: selectedMode, verificationStatus: 'documents_submitted', documentCount: identityDocuments.length });
+    } catch (auditError) {
+      console.error('Registration audit write failed after successful commit:', auditError.message);
+    }
 
     return res.status(201).json({
-      ok: true, status: accountStatus, approvalMode: selectedMode, verificationStatus,
+      ok: true, status: accountStatus, approvalMode: selectedMode, verificationStatus: 'documents_submitted',
       message: selectedMode === 'automatic'
         ? 'تم استلام طلبك. خيار الاعتماد التلقائي محدد، لكن يلزم استكمال التحقق الآلي من الوثائق قبل التفعيل.'
         : 'تم استلام طلبك وهو بانتظار مراجعة واعتماد الإدارة'
     });
   } catch (error) {
-    await client.query('ROLLBACK');
-    await Promise.allSettled(uploadedIdentityKeys.map(identityStorage.remove));
+    if (!commitAttempted) {
+      try { await client.query('ROLLBACK'); } catch (rollbackError) {
+        console.error('Registration rollback failed; uploaded identity objects retained for safety:', rollbackError.message);
+      }
+      await Promise.allSettled(uploadedIdentityKeys.map(identityStorage.remove));
+    } else {
+      // COMMIT may have reached PostgreSQL even if the client received an error.
+      // Never delete objects after a commit attempt: metadata may already reference them.
+      console.error('Registration commit outcome uncertain; identity objects retained for reconciliation:', error.message);
+    }
     if (error.code === '23505') return res.status(409).json({ error: 'الحساب مسجل مسبقاً' });
     throw error;
   } finally {
