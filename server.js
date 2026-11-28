@@ -225,8 +225,8 @@ async function processR2DeletionQueue(limit = 20) {
       await pool.query(
         `UPDATE mesh_r2_deletion_queue
          SET attempts=attempts+1, last_error=$2,
-             next_attempt_at=NOW()+LEAST(INTERVAL '24 hours',
-               INTERVAL '1 minute' * POWER(2, LEAST(attempts, 10)))
+             next_attempt_at=NOW()+make_interval(secs => LEAST(86400::double precision,
+               60::double precision * POWER(2, LEAST(attempts, 10))::double precision))
          WHERE id=$1`, [row.id, String(error.message || 'R2 delete failed').slice(0, 500)]
       );
       console.error('R2 deletion queued for retry:', row.id, error.message);
@@ -1713,17 +1713,16 @@ app.post('/api/admin/accounts/:id/documents', auth, role('admin'), asyncHandler(
   const required=row.role==='driver'
     ? ['national_id_front','national_id_back','vehicle_documents','driver_selfie','vehicle_photo']
     : ['national_id_front','national_id_back'];
-  const existing=await pool.query(
-    'SELECT document_type FROM mesh_identity_documents WHERE account_id=$1',[accountId]
-  );
-  const present=new Set(existing.rows.map(x=>x.document_type));
-  if(documents.some(d=>present.has(d.type)))
-    return res.status(409).json({error:'يوجد مستند من النوع نفسه؛ لا يمكن استبداله بهذه العملية'});
   const uploaded=[];
   const client=await pool.connect();
   let commitAttempted=false;
   try{
     await client.query('BEGIN');
+    const locked=await client.query('SELECT id FROM mesh_accounts WHERE id=$1 AND lifecycle_state=\'open\' AND status IN (\'pending\',\'rejected\') FOR UPDATE',[accountId]);
+    if(!locked.rowCount){await client.query('ROLLBACK');return res.status(409).json({error:'تغيرت حالة الحساب؛ أعد تحميل الصفحة'});}
+    const existing=await client.query('SELECT document_type FROM mesh_identity_documents WHERE account_id=$1',[accountId]);
+    const present=new Set(existing.rows.map(x=>x.document_type));
+    if(documents.some(d=>present.has(d.type))){await client.query('ROLLBACK');return res.status(409).json({error:'يوجد مستند من النوع نفسه؛ لا يمكن استبداله بهذه العملية'});}
     for(const doc of documents){
       const objectKey=await identityStorage.put(accountId,doc);
       uploaded.push(objectKey);
