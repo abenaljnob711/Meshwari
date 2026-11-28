@@ -797,6 +797,24 @@ app.put('/api/driver/location', auth, role('driver'), asyncHandler(async (req, r
   res.json({ ok: true, updatedAt: result.rows[0].location_updated_at });
 }));
 
+/* Passenger-visible aggregate only: counts of currently registered, active driver vehicle types. */
+app.get('/api/passenger/vehicle-types', auth, role('passenger'), asyncHandler(async (req,res)=>{
+ const result=await pool.query(`
+  SELECT COALESCE(v.car_type,d.car_type) AS car_type, COUNT(*)::int AS count
+  FROM mesh_driver_profiles d
+  JOIN mesh_accounts a ON a.id=d.account_id
+  LEFT JOIN LATERAL (
+   SELECT car_type FROM mesh_driver_vehicles
+   WHERE driver_id=d.account_id AND status='approved' AND is_current=TRUE
+   ORDER BY submitted_at DESC LIMIT 1
+  ) v ON TRUE
+  WHERE a.role='driver' AND a.status='active' AND a.lifecycle_state='open'
+  GROUP BY COALESCE(v.car_type,d.car_type)
+ `);
+ res.set('Cache-Control','no-store');
+ res.json({vehicleTypes:result.rows});
+}));
+
 /* Passenger sees only approved, available drivers with fresh shared locations. */
 app.get('/api/drivers/nearby', auth, role('passenger'), asyncHandler(async (req, res) => {
   const lat=Number(req.query.lat), lng=Number(req.query.lng);
