@@ -2002,7 +2002,7 @@ app.post('/api/admin/accounts/:id/anonymize', auth, role('admin'), adminRecovery
       [adminActorId(req), id, JSON.stringify({ reason: 'final_personal_data_erasure', tripsRetained: true, accountReferenceRetained: true, financialProfileRetained: true })]
     );
     await client.query('COMMIT');
-    await processR2DeletionQueue(50);
+    processR2DeletionQueue(50).catch(error => console.error('R2 cleanup queued for background retry:', error.message));
     res.json({
       ok: true,
       message: 'تم حذف بيانات الهوية والاتصال وسجلات المركبات ورموز الدخول. حُفظت الأرصدة والالتزامات المالية وسجل الرحلات والتدقيق.',
