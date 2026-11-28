@@ -303,11 +303,20 @@ document.getElementById('langBtn').onclick=()=>{
 };
 
 async function api(path,body,method='POST'){
- const r=await fetch(API+path,{
-  method,
-  headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
-  body:body!==undefined?JSON.stringify(body):undefined
- });
+ const controller=new AbortController();
+ const timeout=setTimeout(()=>controller.abort(),12000);
+ let r;
+ try{
+  r=await fetch(API+path,{
+   method,
+   headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
+   body:body!==undefined?JSON.stringify(body):undefined,
+   signal:controller.signal
+  });
+ }catch(error){
+  if(error?.name==='AbortError')throw Error('انتهت مهلة الاتصال بالخادم. تحقق من الإنترنت وحاول مجدداً.');
+  throw error;
+ }finally{clearTimeout(timeout)}
  const d=await r.json().catch(()=>({}));
  if(!r.ok){const e=Error(d.error||t('error'));e.status=r.status;throw e}
  return d;
@@ -778,12 +787,22 @@ async function refreshMeshwariPage(button){
 }
 
 (async()=>{
- const restoredToken=await window.MeshwariSession?.getToken();
- if(restoredToken)token=restoredToken;
- setDir();
- if(token)await loadPassengerAccount();
- else showAuth('login');
- await window.hideMeshwariSplash();
+ try{
+  const restoredToken=await Promise.race([
+   Promise.resolve(window.MeshwariSession?.getToken()).catch(()=> ''),
+   new Promise(resolve=>setTimeout(()=>resolve(localStorage.getItem('mw_token')||''),4000))
+  ]);
+  if(restoredToken)token=restoredToken;
+  setDir();
+  if(token)await loadPassengerAccount();
+  else showAuth('login');
+ }catch(error){
+  console.error('Passenger startup failed:',error);
+  showAuth('login');
+  msg(error?.message||'تعذر بدء التطبيق. تحقق من الاتصال وحاول مجدداً.');
+ }finally{
+  await window.hideMeshwariSplash?.();
+ }
 })();
 </script>
 
