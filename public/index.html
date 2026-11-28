@@ -786,24 +786,7 @@ async function refreshMeshwariPage(button){
  location.replace(freshUrl.href);
 }
 
-(async()=>{
- try{
-  const restoredToken=await Promise.race([
-   Promise.resolve(window.MeshwariSession?.getToken()).catch(()=> ''),
-   new Promise(resolve=>setTimeout(()=>resolve(localStorage.getItem('mw_token')||''),4000))
-  ]);
-  if(restoredToken)token=restoredToken;
-  setDir();
-  if(token)await loadPassengerAccount();
-  else showAuth('login');
- }catch(error){
-  console.error('Passenger startup failed:',error);
-  showAuth('login');
-  msg(error?.message||'تعذر بدء التطبيق. تحقق من الاتصال وحاول مجدداً.');
- }finally{
-  await window.hideMeshwariSplash?.();
- }
-})();
+/* Passenger startup is invoked after the passenger integration module has initialized. */
 </script>
 
 <script>
@@ -979,6 +962,25 @@ window.logout=function(){
  stopChatPolling();token='';account=null;activePretripChatId=null;window.MeshwariSession?.removeToken();document.getElementById('passengerBottomNav')?.classList.add('hidden');showAuth('login');
 };
 window.loadPassengerAccount=loadPassengerAccount;
+
+(async()=>{
+ try{
+  const restoredToken=await Promise.race([
+   Promise.resolve(window.MeshwariSession?.getToken()).catch(()=> ''),
+   new Promise(resolve=>setTimeout(()=>resolve(localStorage.getItem('mw_token')||''),4000))
+  ]);
+  if(restoredToken)token=restoredToken;
+  setDir();
+  if(token)await loadPassengerAccount();
+  else showAuth('login');
+ }catch(error){
+  console.error('Passenger startup failed:',error);
+  showAuth('login');
+  msg(error?.message||'تعذر بدء التطبيق. تحقق من الاتصال وحاول مجدداً.');
+ }finally{
+  await window.hideMeshwariSplash?.();
+ }
+})();
 })();
 </script>
 
