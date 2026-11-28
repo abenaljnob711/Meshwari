@@ -8,6 +8,7 @@ on:
       - "lib/identity-storage.js"
       - "public/admin.html"
       - "public/index.html"
+      - "public/driver/index.html"
       - "package.json"
       - ".github/workflows/r2-identity-validation.yml"
   workflow_dispatch:
@@ -31,7 +32,7 @@ jobs:
         run: |
           node <<'NODE'
           const fs = require('fs');
-          for (const file of ['public/admin.html', 'public/index.html']) {
+          for (const file of ['public/admin.html', 'public/index.html', 'public/driver/index.html']) {
             const html = fs.readFileSync(file, 'utf8');
             const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
             let checked = 0;
