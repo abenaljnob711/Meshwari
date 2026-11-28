@@ -1738,7 +1738,7 @@ app.post('/api/admin/accounts/:id/documents', auth, role('admin'), asyncHandler(
   let commitAttempted=false;
   try{
     await client.query('BEGIN');
-    const locked=await client.query("SELECT id FROM mesh_accounts WHERE id=$1 AND lifecycle_state='open' AND (status IN ('pending','rejected') OR (status='active' AND verification_status='pending_review')) FOR UPDATE",[accountId]);
+    const locked=await client.query("SELECT id FROM mesh_accounts WHERE id=$1 AND lifecycle_state='open' AND (status IN ('pending','rejected') OR (status='active' AND verification_status IN ('pending_review','awaiting_documents'))) FOR UPDATE",[accountId]);
     if(!locked.rowCount){await client.query('ROLLBACK');return res.status(409).json({error:'تغيرت حالة الحساب؛ أعد تحميل الصفحة'});}
     const existing=await client.query('SELECT document_type FROM mesh_identity_documents WHERE account_id=$1',[accountId]);
     const present=new Set(existing.rows.map(x=>x.document_type));
