@@ -615,10 +615,16 @@ app.post('/api/register', asyncHandler(async (req, res) => {
     });
   } catch (error) {
     if (!commitAttempted) {
-      try { await client.query('ROLLBACK'); } catch (rollbackError) {
-        console.error('Registration rollback failed; uploaded identity objects retained for safety:', rollbackError.message);
+      let rollbackConfirmed = false;
+      try {
+        await client.query('ROLLBACK');
+        rollbackConfirmed = true;
+      } catch (rollbackError) {
+        console.error('Registration rollback outcome uncertain; uploaded identity objects retained:', rollbackError.message);
       }
-      await Promise.allSettled(uploadedIdentityKeys.map(identityStorage.remove));
+      if (rollbackConfirmed) {
+        await Promise.allSettled(uploadedIdentityKeys.map(identityStorage.remove));
+      }
     } else {
       // COMMIT may have reached PostgreSQL even if the client received an error.
       // Never delete objects after a commit attempt: metadata may already reference them.
@@ -1756,8 +1762,14 @@ app.post('/api/admin/accounts/:id/documents', auth, role('admin'), asyncHandler(
     return res.status(201).json({ok:true,documentCount:merged.size,documentsComplete:complete});
   }catch(error){
     if(!commitAttempted){
-      try{await client.query('ROLLBACK');}catch(rollbackError){console.error('Legacy document rollback failed:',rollbackError.message);}
-      await Promise.allSettled(uploaded.map(identityStorage.remove));
+      let rollbackConfirmed=false;
+      try{
+        await client.query('ROLLBACK');
+        rollbackConfirmed=true;
+      }catch(rollbackError){
+        console.error('Legacy document rollback outcome uncertain; R2 objects retained:',rollbackError.message);
+      }
+      if(rollbackConfirmed) await Promise.allSettled(uploaded.map(identityStorage.remove));
     }else{
       console.error('Legacy document commit outcome uncertain; R2 objects retained:',error.message);
     }
