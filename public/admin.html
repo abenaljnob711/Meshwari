@@ -302,4 +302,11 @@ async function refreshMeshwariPage(button){
   document.addEventListener('touchcancel',reset,{passive:true,capture:true});
 })();
 </script>
+<style id="meshwari-wide-operations-map">
+.workspace-grid{grid-template-columns:minmax(0,1fr)!important;gap:16px!important}
+.overview-rail{grid-template-columns:minmax(0,1fr) 240px;align-items:start}
+.ops-map{height:58dvh;min-height:420px;max-height:780px}
+.map-placeholder{min-width:0}
+@media(max-width:760px){.admin-main{padding:0 12px 18px}.overview-rail{grid-template-columns:minmax(0,1fr)}.ops-map{height:58dvh;min-height:390px}}
+</style>
 </body></html>
