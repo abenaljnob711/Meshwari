@@ -80,8 +80,17 @@ jobs:
           {"name":"meshwari-mobile","version":"1.0.0","private":true,"dependencies":{"@capacitor/core":"7.4.3","@capacitor/android":"7.4.3","@capacitor/preferences":"7.4.3"},"devDependencies":{"@capacitor/cli":"7.4.3","esbuild":"0.25.5"}}
           EOF
             npm install --no-audit --no-fund
-            cp "$GITHUB_WORKSPACE/mobile/session-entry.js" public/session-entry.js
-            npx esbuild public/session-entry.js --bundle --format=iife --outfile=public/session-bundle.js
+            if [ "$app" = "passenger" ]; then
+              webdir="passenger-build"
+            elif [ "$app" = "driver" ]; then
+              webdir="driver-build"
+            else
+              webdir="admin-build"
+            fi
+            if [ "$app" != "admin" ]; then
+              cp "$GITHUB_WORKSPACE/mobile/session-entry.js" "$webdir/session-entry.js"
+              npx esbuild "$webdir/session-entry.js" --bundle --format=iife --outfile="$webdir/session-bundle.js"
+            fi
             npx cap add android
             npx cap sync android
           done
