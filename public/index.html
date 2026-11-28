@@ -749,6 +749,7 @@ async function factoryReset(){
  try{
   localStorage.removeItem(accountLockKey());
   for(const k of ['mw_token','mw_lang','mw_theme'])localStorage.removeItem(k);
+  await window.MeshwariSession?.removeToken();
   if('serviceWorker'in navigator){const regs=await navigator.serviceWorker.getRegistrations();await Promise.all(regs.map(r=>r.unregister()))}
   if('caches'in window){const keys=await caches.keys();await Promise.all(keys.filter(k=>/mesh|mw|pwa/i.test(k)).map(k=>caches.delete(k)))}
   alert(t('resetDone'));location.reload();
