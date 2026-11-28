@@ -73,6 +73,18 @@ const adminRecoveryLimiter = rateLimit({
   standardHeaders: true, legacyHeaders: false,
   message: { error: 'محاولات كثيرة. حاول لاحقاً' }
 });
+// Public authentication endpoints perform account/OTP lookups and must not rely
+// on the much higher general API quota. Registration accepts large identity uploads.
+const authAttemptLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 10,
+  standardHeaders: true, legacyHeaders: false,
+  message: { error: 'محاولات كثيرة. انتظر 15 دقيقة ثم حاول مجدداً' }
+});
+const registrationLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, limit: 5,
+  standardHeaders: true, legacyHeaders: false,
+  message: { error: 'تم تجاوز عدد طلبات التسجيل. حاول لاحقاً' }
+});
 
 app.use('/api', apiLimiter);
 app.use(express.static(path.join(__dirname, 'public')));
@@ -533,7 +545,7 @@ app.post('/api/admin/security/r2-self-test', auth, role('admin'), asyncHandler(a
 }));
 
 /* Registration */
-app.post('/api/register', asyncHandler(async (req, res) => {
+app.post('/api/register', registrationLimiter, asyncHandler(async (req, res) => {
   const requestedRole = req.body?.role;
   const nationalId = clean(req.body?.nationalId, 30);
   const fullName = clean(req.body?.fullName, 150);
@@ -649,7 +661,7 @@ app.post('/api/register', asyncHandler(async (req, res) => {
 }));
 
 /* Login code request */
-app.post('/api/auth/request-code', asyncHandler(async (req, res) => {
+app.post('/api/auth/request-code', authAttemptLimiter, asyncHandler(async (req, res) => {
   const nationalId = clean(req.body?.nationalId, 30);
   if (!validNationalId(nationalId)) return res.status(400).json({ error: 'رقم البطاقة غير صحيح' });
 
@@ -671,7 +683,7 @@ app.post('/api/auth/request-code', asyncHandler(async (req, res) => {
 }));
 
 /* Verify one-time login code */
-app.post('/api/auth/verify-code', asyncHandler(async (req, res) => {
+app.post('/api/auth/verify-code', authAttemptLimiter, asyncHandler(async (req, res) => {
   const nationalId = clean(req.body?.nationalId, 30);
   const code = clean(req.body?.code, 6);
   if (!validNationalId(nationalId) || !/^\d{6}$/.test(code)) {
@@ -2090,7 +2102,7 @@ app.post('/api/admin/accounts/:id/anonymize', auth, role('admin'), adminRecovery
 }));
 
 /* Admin issues one-time code */
-app.post('/api/admin/accounts/:id/issue-code', auth, role('admin'), asyncHandler(async (req, res) => {
+app.post('/api/admin/accounts/:id/issue-code', auth, role('admin'), adminRecoveryLimiter, asyncHandler(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'معرف غير صحيح' });
   const client = await pool.connect();
