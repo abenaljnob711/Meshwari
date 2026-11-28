@@ -1684,6 +1684,20 @@ app.put('/api/admin/approval-policies', auth, role('admin'), asyncHandler(async 
   }
 }));
 
+/* Admin-only live map: fresh GPS points from active drivers, no public exposure. */
+app.get('/api/admin/operations/driver-locations', auth, role('admin'), asyncHandler(async (req,res)=>{
+ const result=await pool.query(`
+ SELECT a.id,a.full_name,d.car_type,d.latitude,d.longitude,d.location_updated_at,
+ CASE WHEN EXISTS(SELECT 1 FROM mesh_trips t WHERE t.driver_id=a.id AND t.status IN ('requested','accepted','arrived','in_progress')) THEN 'busy' ELSE 'available' END availability
+ FROM mesh_accounts a JOIN mesh_driver_profiles d ON d.account_id=a.id
+ WHERE a.role='driver' AND a.status='active' AND a.lifecycle_state='open'
+ AND d.is_off_duty=FALSE AND d.latitude BETWEEN -90 AND 90 AND d.longitude BETWEEN -180 AND 180
+ AND d.location_updated_at>NOW()-INTERVAL '3 minutes'
+ ORDER BY d.location_updated_at DESC LIMIT 200
+ `);
+ res.set('Cache-Control','no-store');res.json({drivers:result.rows});
+}));
+
 /* Administration overview */
 app.get('/api/admin/overview', auth, role('admin'), asyncHandler(async (req, res) => {
   const result = await pool.query(`
