@@ -521,6 +521,17 @@ app.get('/api/health', asyncHandler(async (req, res) => {
   res.json({ ok: true, service: 'Meshwari API', database: 'connected', identityStorageReady: identityStorage.configured });
 }));
 
+/* Administrator-triggered private R2 write/read/delete diagnostic using synthetic data only. */
+app.post('/api/admin/security/r2-self-test', auth, role('admin'), asyncHandler(async (req,res)=>{
+  if(!identityStorage.configured)return res.status(503).json({ok:false,error:'تخزين الهوية غير مهيأ'});
+  const result=await identityStorage.selfTest();
+  try{await audit(adminActorId(req),'r2_private_storage_self_test',null,{ok:result.ok,writeRead:result.writeRead,cleanup:result.cleanup,failure:result.failure});}
+  catch(error){console.error('R2 self-test audit failed:',error.message);}
+  return res.status(result.ok?200:502).json(result.ok
+    ? {ok:true,writeRead:true,cleanup:'deleted'}
+    : {ok:false,writeRead:result.writeRead,cleanup:result.cleanup,failedAt:result.failure});
+}));
+
 /* Registration */
 app.post('/api/register', asyncHandler(async (req, res) => {
   const requestedRole = req.body?.role;
