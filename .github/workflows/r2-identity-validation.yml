@@ -1,0 +1,74 @@
+name: R2 identity validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "server.js"
+      - "lib/identity-storage.js"
+      - "public/admin.html"
+      - "public/index.html"
+      - "public/driver/index.html"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/r2-identity-validation.yml"
+  workflow_dispatch:
+
+jobs:
+  syntax-and-dependency-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies and refresh the lockfile in the runner
+        run: npm install
+      - name: Check backend JavaScript syntax
+        run: |
+          node --check server.js
+          node --check lib/identity-storage.js
+      - name: Test identity document validation without real identity data
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          const storage = require('./lib/identity-storage');
+          const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
+          const dataUrl = 'data:image/jpeg;base64,' + jpeg.toString('base64');
+          const passenger = storage.prepare([
+            { type: 'national_id_front', dataUrl, fileName: 'front.jpg' },
+            { type: 'national_id_back', dataUrl, fileName: 'back.jpg' }
+          ], 'passenger');
+          assert.equal(passenger.length, 2);
+          assert.equal(passenger[0].contentType, 'image/jpeg');
+          assert.throws(() => storage.prepare([{ type: 'vehicle_photo', dataUrl }], 'passenger'));
+          assert.throws(() => storage.prepare([{ type: 'national_id_front', dataUrl: 'data:text/plain;base64,SGk=' }], 'passenger'));
+          assert.throws(() => storage.prepare([{ type: 'national_id_front', dataUrl: 'data:image/jpeg;base64,' + Buffer.alloc(3 * 1024 * 1024 + 1, 0xff).toString('base64') }], 'passenger'));
+          const driver = storage.prepare([
+            { type: 'national_id_front', dataUrl },
+            { type: 'national_id_back', dataUrl },
+            { type: 'vehicle_documents', dataUrl },
+            { type: 'driver_selfie', dataUrl },
+            { type: 'vehicle_photo', dataUrl }
+          ], 'driver');
+          assert.equal(driver.length, 5);
+          console.log('Identity document validation tests passed');
+          NODE
+      - name: Check inline administration and passenger scripts
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          for (const file of ['public/admin.html', 'public/index.html', 'public/driver/index.html']) {
+            const html = fs.readFileSync(file, 'utf8');
+            const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+            let checked = 0;
+            for (const match of scripts) {
+              if (/\bsrc\s*=/.test(match[1]) || !match[2].trim()) continue;
+              new Function(match[2]);
+              checked++;
+            }
+            if (!checked) throw new Error('No inline scripts checked in ' + file);
+            console.log(file + ': ' + checked + ' inline scripts parsed');
+          }
+          NODE

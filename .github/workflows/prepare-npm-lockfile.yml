@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - prepare/npm-lockfile
+      - fix/r2-registration-transaction-safety
     paths:
       - package.json
       - .github/workflows/prepare-npm-lockfile.yml
@@ -21,7 +22,7 @@ jobs:
       - name: Checkout preparation branch
         uses: actions/checkout@v4
         with:
-          ref: prepare/npm-lockfile
+          ref: ${{ github.ref }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -43,5 +44,5 @@ jobs:
           git add package-lock.json
           if ! git diff --cached --quiet; then
             git commit -m "chore: generate and verify npm lockfile"
-            git push
+            git push origin HEAD:${GITHUB_REF_NAME}
           fi
