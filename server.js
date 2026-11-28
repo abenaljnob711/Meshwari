@@ -1697,8 +1697,11 @@ app.get('/api/admin/accounts/:id/documents', auth, role('admin'), asyncHandler(a
   if(!Number.isSafeInteger(accountId)||accountId<1)return res.status(400).json({error:'معرف الحساب غير صحيح'});
   const found=await pool.query('SELECT id FROM mesh_accounts WHERE id=$1',[accountId]);
   if(!found.rowCount)return res.status(404).json({error:'الحساب غير موجود'});
-  const result=await pool.query('SELECT id,document_type,file_name,content_type,size_bytes,created_at FROM mesh_identity_documents WHERE account_id=$1 ORDER BY document_type,id',[accountId]);
-  res.json({documents:result.rows});
+  const [result,legacy]=await Promise.all([
+    pool.query('SELECT id,document_type,file_name,content_type,size_bytes,created_at FROM mesh_identity_documents WHERE account_id=$1 ORDER BY document_type,id',[accountId]),
+    pool.query('SELECT id,document_type,file_name,mime_type AS content_type,size_bytes,created_at FROM mesh_registration_documents WHERE account_id=$1 ORDER BY document_type,id',[accountId])
+  ]);
+  res.json({documents:result.rows,legacyDocuments:legacy.rows,legacyRequiresReupload:legacy.rowCount>0});
 }));
 app.get('/api/admin/documents/:id', auth, role('admin'), asyncHandler(async(req,res)=>{
   const id=Number(req.params.id);
@@ -1717,12 +1720,12 @@ app.post('/api/admin/accounts/:id/documents', auth, role('admin'), asyncHandler(
   const accountId=Number(req.params.id);
   if(!Number.isSafeInteger(accountId)||accountId<1)return res.status(400).json({error:'معرف الحساب غير صحيح'});
   const account=await pool.query(
-    `SELECT id,role,status,lifecycle_state FROM mesh_accounts WHERE id=$1`,[accountId]
+    `SELECT id,role,status,lifecycle_state,verification_status FROM mesh_accounts WHERE id=$1`,[accountId]
   );
   if(!account.rowCount)return res.status(404).json({error:'الحساب غير موجود'});
   const row=account.rows[0];
-  if(row.lifecycle_state!=='open'||!['pending','rejected'].includes(row.status))
-    return res.status(409).json({error:'رفع المستندات متاح للحسابات غير المعتمدة فقط'});
+  if(row.lifecycle_state!=='open'||!(['pending','rejected'].includes(row.status)||(row.status==='active'&&row.verification_status==='pending_review')))
+    return res.status(409).json({error:'رفع المستندات متاح للطلبات المعلقة أو للحسابات النشطة التي تنتظر مراجعة وثائقها فقط'});
   let documents;
   try { documents=identityStorage.prepare(req.body?.documents,row.role,{allowPartial:true}); }
   catch(error){return res.status(400).json({error:error.message});}
@@ -1735,7 +1738,7 @@ app.post('/api/admin/accounts/:id/documents', auth, role('admin'), asyncHandler(
   let commitAttempted=false;
   try{
     await client.query('BEGIN');
-    const locked=await client.query('SELECT id FROM mesh_accounts WHERE id=$1 AND lifecycle_state=\'open\' AND status IN (\'pending\',\'rejected\') FOR UPDATE',[accountId]);
+    const locked=await client.query("SELECT id FROM mesh_accounts WHERE id=$1 AND lifecycle_state='open' AND (status IN ('pending','rejected') OR (status='active' AND verification_status='pending_review')) FOR UPDATE",[accountId]);
     if(!locked.rowCount){await client.query('ROLLBACK');return res.status(409).json({error:'تغيرت حالة الحساب؛ أعد تحميل الصفحة'});}
     const existing=await client.query('SELECT document_type FROM mesh_identity_documents WHERE account_id=$1',[accountId]);
     const present=new Set(existing.rows.map(x=>x.document_type));
@@ -1787,7 +1790,8 @@ app.get('/api/admin/accounts', auth, role('admin'), asyncHandler(async (req, res
         AND a.last_activity_at < NOW() - INTERVAL '6 months') AS is_inactive,
       d.car_type, d.car_model, d.car_color, d.plate_number,
       d.registration_number, d.wallet_balance,
-      (SELECT COUNT(*) FROM mesh_identity_documents docs WHERE docs.account_id=a.id) AS document_count
+      (SELECT COUNT(*) FROM mesh_identity_documents docs WHERE docs.account_id=a.id) AS document_count,
+      (SELECT COUNT(*) FROM mesh_registration_documents legacy_docs WHERE legacy_docs.account_id=a.id) AS legacy_document_count
     FROM mesh_accounts a
     LEFT JOIN mesh_driver_profiles d ON d.account_id = a.id
     ORDER BY a.created_at DESC
