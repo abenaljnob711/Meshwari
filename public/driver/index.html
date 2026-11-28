@@ -459,6 +459,8 @@ document.addEventListener('pointerdown',function(event){
 <script>if('serviceWorker'in navigator&&location.protocol==='https:'){window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(error=>console.warn('PWA registration failed',error)))}</script>
 <script>
 async function refreshMeshwariPage(button){
+  if(window.mwRefreshInProgress)return;
+  window.mwRefreshInProgress=true;
   if(button){button.disabled=true;button.setAttribute('aria-busy','true');button.textContent='…';}
   const freshUrl=new URL(location.href);
   freshUrl.searchParams.set('_mw_refresh',String(Date.now()));
