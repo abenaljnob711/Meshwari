@@ -212,7 +212,7 @@ async function processR2DeletionQueue(limit = 20) {
     const due = await client.query(
       `SELECT id, object_key FROM mesh_r2_deletion_queue
        WHERE next_attempt_at <= NOW()
-       ORDER BY id FOR UPDATE SKIP LOCKED LIMIT $1`, [limit]
+       ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED`, [limit]
     );
     if (due.rowCount) {
       const ids = due.rows.map(row => row.id);
