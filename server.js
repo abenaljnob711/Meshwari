@@ -2003,10 +2003,13 @@ app.post('/api/admin/accounts/:id/anonymize', auth, role('admin'), adminRecovery
 
     const identityRows = await client.query('SELECT object_key FROM mesh_identity_documents WHERE account_id=$1 FOR UPDATE', [id]);
     identityKeysToDelete = identityRows.rows.map(row => row.object_key);
+    const legacyIdentityRows = await client.query('SELECT id FROM mesh_registration_documents WHERE account_id=$1 FOR UPDATE', [id]);
+    const legacyIdentityDocumentCount = legacyIdentityRows.rowCount;
     for (const objectKey of identityKeysToDelete) {
       await client.query('INSERT INTO mesh_r2_deletion_queue(object_key) VALUES($1) ON CONFLICT(object_key) DO NOTHING',[objectKey]);
     }
     await client.query('DELETE FROM mesh_identity_documents WHERE account_id=$1', [id]);
+    await client.query('DELETE FROM mesh_registration_documents WHERE account_id=$1', [id]);
     await client.query('DELETE FROM mesh_otp_requests WHERE account_id = $1', [id]);
     // Remove all personal vehicle records; keep the driver financial profile and passenger debt ledger.
     await client.query('DELETE FROM mesh_driver_vehicles WHERE driver_id = $1', [id]);
@@ -2026,7 +2029,7 @@ app.post('/api/admin/accounts/:id/anonymize', auth, role('admin'), adminRecovery
     await client.query(
       `INSERT INTO mesh_audit_logs(actor_id, action, target_id, details)
        VALUES ($1, 'account_personal_data_anonymized', $2, $3::jsonb)`,
-      [adminActorId(req), id, JSON.stringify({ reason: 'final_personal_data_erasure', tripsRetained: true, accountReferenceRetained: true, financialProfileRetained: true })]
+      [adminActorId(req), id, JSON.stringify({ reason: 'final_personal_data_erasure', tripsRetained: true, accountReferenceRetained: true, financialProfileRetained: true, legacyIdentityDocumentCount })]
     );
     await client.query('COMMIT');
     processR2DeletionQueue(50).catch(error => console.error('R2 cleanup queued for background retry:', error.message));
