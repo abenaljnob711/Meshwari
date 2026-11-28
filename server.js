@@ -39,7 +39,10 @@ const pool = new Pool({
 
 app.disable('x-powered-by');
 app.use(helmet({ contentSecurityPolicy: false }));
-app.use(express.json({ limit: '20mb' }));
+app.use((req, res, next) => {
+  const identityUpload = req.path === '/api/register' || /^\/api\/admin\/accounts\/\d+\/documents$/.test(req.path);
+  express.json({ limit: identityUpload ? '20mb' : '1mb' })(req, res, next);
+});
 
 const origins = (process.env.ALLOWED_ORIGINS || '')
   .split(',').map(x => x.trim()).filter(Boolean);
