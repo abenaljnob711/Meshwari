@@ -33,10 +33,10 @@ jobs:
           const fs = require('fs');
           for (const file of ['public/admin.html', 'public/index.html']) {
             const html = fs.readFileSync(file, 'utf8');
-            const scripts = [...html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)];
+            const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
             let checked = 0;
             for (const match of scripts) {
-              if (/\\bsrc\\s*=/.test(match[1]) || !match[2].trim()) continue;
+              if (/\bsrc\s*=/.test(match[1]) || !match[2].trim()) continue;
               new Function(match[2]);
               checked++;
             }
