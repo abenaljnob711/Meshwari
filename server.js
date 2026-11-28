@@ -1724,7 +1724,7 @@ app.post('/api/admin/accounts/:id/documents', auth, role('admin'), asyncHandler(
   );
   if(!account.rowCount)return res.status(404).json({error:'الحساب غير موجود'});
   const row=account.rows[0];
-  if(row.lifecycle_state!=='open'||!(['pending','rejected'].includes(row.status)||(row.status==='active'&&row.verification_status==='pending_review')))
+  if(row.lifecycle_state!=='open'||!(['pending','rejected'].includes(row.status)||(row.status==='active'&&['pending_review','awaiting_documents'].includes(row.verification_status))))
     return res.status(409).json({error:'رفع المستندات متاح للطلبات المعلقة أو للحسابات النشطة التي تنتظر مراجعة وثائقها فقط'});
   let documents;
   try { documents=identityStorage.prepare(req.body?.documents,row.role,{allowPartial:true}); }
