@@ -196,6 +196,7 @@ main#app{padding:0 10px 12px;flex:1}
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="/session-bundle.js"></script>
 <script>
 'use strict';
 const API='https://meshwari.onrender.com/api';
@@ -748,6 +749,7 @@ async function factoryReset(){
  try{
   localStorage.removeItem(accountLockKey());
   for(const k of ['mw_token','mw_lang','mw_theme'])localStorage.removeItem(k);
+  await window.MeshwariSession?.removeToken();
   if('serviceWorker'in navigator){const regs=await navigator.serviceWorker.getRegistrations();await Promise.all(regs.map(r=>r.unregister()))}
   if('caches'in window){const keys=await caches.keys();await Promise.all(keys.filter(k=>/mesh|mw|pwa/i.test(k)).map(k=>caches.delete(k)))}
   alert(t('resetDone'));location.reload();
@@ -776,6 +778,8 @@ async function refreshMeshwariPage(button){
 }
 
 (async()=>{
+ const restoredToken=await window.MeshwariSession?.getToken();
+ if(restoredToken)token=restoredToken;
  setDir();
  if(token)await loadPassengerAccount();
  else showAuth('login');
@@ -840,7 +844,7 @@ function showAuth(mode){
   document.getElementById('showLogin').onclick=()=>showAuth('login');
  }else{
   document.getElementById('passengerLoginForm').onsubmit=async e=>{e.preventDefault();loginNationalId=document.getElementById('loginNationalId').value.trim();try{const d=await api('/auth/request-code',{nationalId:loginNationalId});document.getElementById('otpPanel').classList.remove('hidden');msg(d.message||'تم طلب رمز الدخول.');}catch(x){msg(x.message)}};
-  document.getElementById('verifyPassengerOtp').onclick=async()=>{try{const code=document.getElementById('loginOtp').value.trim();const d=await api('/auth/verify-code',{nationalId:loginNationalId,code});token=d.token;localStorage.setItem('mw_token',token);account=d.account;await loadPassengerAccount();}catch(x){msg(x.message)}};
+  document.getElementById('verifyPassengerOtp').onclick=async()=>{try{const code=document.getElementById('loginOtp').value.trim();const d=await api('/auth/verify-code',{nationalId:loginNationalId,code});token=d.token;await window.MeshwariSession?.setToken(token);account=d.account;await loadPassengerAccount();}catch(x){msg(x.message)}};
   document.getElementById('showRegister').onclick=()=>showAuth('register');
  }
 }
@@ -856,7 +860,7 @@ async function loadPassengerAccount(){
   if(lockConfig)showAccountUnlock(lockConfig);
   else switchPassengerTab('home');
  }catch(e){
-  if(e.status===401||e.status===403){token='';localStorage.removeItem('mw_token');account=null;}
+  if(e.status===401||e.status===403){token='';await window.MeshwariSession?.removeToken();account=null;}
   showAuth('login');msg(e.message||'تعذر تحميل الحساب');
  }
 }
@@ -953,7 +957,7 @@ window.renderWalletScreen=function(){
  app.innerHTML='<div class="account-page-heading">محفظتي</div><section class="mw-card"><p class="muted small">المستحقات المسجلة على حسابك</p><p style="font-size:28px;font-weight:900;color:#059669;margin:8px 0">'+debt.toLocaleString('ar')+' ريال</p><p class="small muted">لا يعرض النظام حالياً رصيداً مالياً للراكب من واجهة الخادم؛ هذه قيمة المستحقات فقط وليست رصيد محفظة.</p></section>';
 };
 window.logout=function(){
- stopChatPolling();token='';account=null;activePretripChatId=null;localStorage.removeItem('mw_token');document.getElementById('passengerBottomNav')?.classList.add('hidden');showAuth('login');
+ stopChatPolling();token='';account=null;activePretripChatId=null;window.MeshwariSession?.removeToken();document.getElementById('passengerBottomNav')?.classList.add('hidden');showAuth('login');
 };
 window.loadPassengerAccount=loadPassengerAccount;
 })();
