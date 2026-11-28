@@ -80,7 +80,7 @@ jobs:
           for app in passenger driver admin; do
             cd "$GITHUB_WORKSPACE/build/$app"
             cat > package.json <<'EOF'
-          {"name":"meshwari-mobile","version":"1.0.0","private":true,"dependencies":{"@capacitor/core":"7.4.3","@capacitor/android":"7.4.3","@capacitor/preferences":"7.4.3"},"devDependencies":{"@capacitor/cli":"7.4.3","esbuild":"0.25.5"}}
+          {"name":"meshwari-mobile","version":"1.0.0","private":true,"dependencies":{"@capacitor/core":"7.4.3","@capacitor/android":"7.4.3","@capacitor/preferences":"7.0.1"},"devDependencies":{"@capacitor/cli":"7.4.3","esbuild":"0.25.5"}}
           EOF
             npm install --no-audit --no-fund
             if [ "$app" = "passenger" ]; then
