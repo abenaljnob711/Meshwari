@@ -200,6 +200,39 @@ async function getApprovalPolicies(db = pool) {
   };
 }
 
+
+async function processR2DeletionQueue(limit = 20) {
+  const client = await pool.connect();
+  let rows = [];
+  try {
+    await client.query('BEGIN');
+    const due = await client.query(
+      `SELECT id, object_key FROM mesh_r2_deletion_queue
+       WHERE next_attempt_at <= NOW()
+       ORDER BY id FOR UPDATE SKIP LOCKED LIMIT $1`, [limit]
+    );
+    rows = due.rows;
+    await client.query('COMMIT');
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch (_) {}
+    throw error;
+  } finally { client.release(); }
+  for (const row of rows) {
+    try {
+      await identityStorage.remove(row.object_key);
+      await pool.query('DELETE FROM mesh_r2_deletion_queue WHERE id=$1', [row.id]);
+    } catch (error) {
+      await pool.query(
+        `UPDATE mesh_r2_deletion_queue
+         SET attempts=attempts+1, last_error=$2,
+             next_attempt_at=NOW()+LEAST(INTERVAL '24 hours',
+               INTERVAL '1 minute' * POWER(2, LEAST(attempts, 10)))
+         WHERE id=$1`, [row.id, String(error.message || 'R2 delete failed').slice(0, 500)]
+      );
+      console.error('R2 deletion queued for retry:', row.id, error.message);
+    }
+  }
+}
 async function initDb() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS mesh_accounts (
@@ -437,6 +470,16 @@ async function initDb() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS mesh_identity_documents_account_idx ON mesh_identity_documents(account_id, document_type, created_at);
+    CREATE TABLE IF NOT EXISTS mesh_r2_deletion_queue (
+      id BIGSERIAL PRIMARY KEY,
+      object_key TEXT NOT NULL UNIQUE,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS mesh_r2_deletion_queue_due_idx
+      ON mesh_r2_deletion_queue(next_attempt_at, id);
 
     CREATE TABLE IF NOT EXISTS mesh_pretrip_chat_messages (
       id BIGSERIAL PRIMARY KEY,
@@ -1651,6 +1694,67 @@ app.get('/api/admin/documents/:id', auth, role('admin'), asyncHandler(async(req,
   res.end(Buffer.from(bytes));
 }));
 
+
+/* Upload missing identity documents for existing pending legacy accounts. */
+app.post('/api/admin/accounts/:id/documents', auth, role('admin'), asyncHandler(async (req,res)=>{
+  const accountId=Number(req.params.id);
+  if(!Number.isSafeInteger(accountId)||accountId<1)return res.status(400).json({error:'معرف الحساب غير صحيح'});
+  const account=await pool.query(
+    `SELECT id,role,status,lifecycle_state FROM mesh_accounts WHERE id=$1`,[accountId]
+  );
+  if(!account.rowCount)return res.status(404).json({error:'الحساب غير موجود'});
+  const row=account.rows[0];
+  if(row.lifecycle_state!=='open'||!['pending','rejected'].includes(row.status))
+    return res.status(409).json({error:'رفع المستندات متاح للحسابات غير المعتمدة فقط'});
+  let documents;
+  try { documents=identityStorage.prepare(req.body?.documents,row.role,{allowPartial:true}); }
+  catch(error){return res.status(400).json({error:error.message});}
+  if(!identityStorage.configured)return res.status(503).json({error:'تخزين مستندات الهوية غير مفعّل'});
+  const required=row.role==='driver'
+    ? ['national_id_front','national_id_back','vehicle_documents','driver_selfie','vehicle_photo']
+    : ['national_id_front','national_id_back'];
+  const existing=await pool.query(
+    'SELECT document_type FROM mesh_identity_documents WHERE account_id=$1',[accountId]
+  );
+  const present=new Set(existing.rows.map(x=>x.document_type));
+  if(documents.some(d=>present.has(d.type)))
+    return res.status(409).json({error:'يوجد مستند من النوع نفسه؛ لا يمكن استبداله بهذه العملية'});
+  const uploaded=[];
+  const client=await pool.connect();
+  let commitAttempted=false;
+  try{
+    await client.query('BEGIN');
+    for(const doc of documents){
+      const objectKey=await identityStorage.put(accountId,doc);
+      uploaded.push(objectKey);
+      await client.query(
+        `INSERT INTO mesh_identity_documents(account_id,document_type,object_key,file_name,content_type,size_bytes)
+         VALUES($1,$2,$3,$4,$5,$6)`,
+        [accountId,doc.type,objectKey,doc.fileName,doc.contentType,doc.body.length]
+      );
+    }
+    const merged=new Set([...present,...documents.map(d=>d.type)]);
+    const complete=required.every(type=>merged.has(type));
+    await client.query(
+      `UPDATE mesh_accounts SET verification_status=$2,updated_at=NOW() WHERE id=$1`,
+      [accountId,complete?'documents_submitted':'awaiting_documents']
+    );
+    commitAttempted=true;
+    await client.query('COMMIT');
+    try{await audit(adminActorId(req),'identity_documents_added',accountId,{count:documents.length,complete});}
+    catch(error){console.error('Identity document audit failed after commit:',error.message);}
+    return res.status(201).json({ok:true,documentCount:merged.size,documentsComplete:complete});
+  }catch(error){
+    if(!commitAttempted){
+      try{await client.query('ROLLBACK');}catch(rollbackError){console.error('Legacy document rollback failed:',rollbackError.message);}
+      await Promise.allSettled(uploaded.map(identityStorage.remove));
+    }else{
+      console.error('Legacy document commit outcome uncertain; R2 objects retained:',error.message);
+    }
+    throw error;
+  }finally{client.release();}
+}));
+
 /* Administration accounts */
 app.get('/api/admin/accounts', auth, role('admin'), asyncHandler(async (req, res) => {
   const result = await pool.query(`
@@ -1873,6 +1977,9 @@ app.post('/api/admin/accounts/:id/anonymize', auth, role('admin'), adminRecovery
 
     const identityRows = await client.query('SELECT object_key FROM mesh_identity_documents WHERE account_id=$1 FOR UPDATE', [id]);
     identityKeysToDelete = identityRows.rows.map(row => row.object_key);
+    for (const objectKey of identityKeysToDelete) {
+      await client.query('INSERT INTO mesh_r2_deletion_queue(object_key) VALUES($1) ON CONFLICT(object_key) DO NOTHING',[objectKey]);
+    }
     await client.query('DELETE FROM mesh_identity_documents WHERE account_id=$1', [id]);
     await client.query('DELETE FROM mesh_otp_requests WHERE account_id = $1', [id]);
     // Remove all personal vehicle records; keep the driver financial profile and passenger debt ledger.
@@ -1896,8 +2003,7 @@ app.post('/api/admin/accounts/:id/anonymize', auth, role('admin'), adminRecovery
       [adminActorId(req), id, JSON.stringify({ reason: 'final_personal_data_erasure', tripsRetained: true, accountReferenceRetained: true, financialProfileRetained: true })]
     );
     await client.query('COMMIT');
-    const deletionResults = await Promise.allSettled(identityKeysToDelete.map(identityStorage.remove));
-    if (deletionResults.some(x => x.status === 'rejected')) console.error('Some private identity objects need R2 cleanup.');
+    await processR2DeletionQueue(50);
     res.json({
       ok: true,
       message: 'تم حذف بيانات الهوية والاتصال وسجلات المركبات ورموز الدخول. حُفظت الأرصدة والالتزامات المالية وسجل الرحلات والتدقيق.',
@@ -2040,6 +2146,11 @@ app.use((err, req, res, next) => {
 (async () => {
   try {
     await initDb();
+    const r2Cleanup = setInterval(() => {
+      processR2DeletionQueue(20).catch(error => console.error('R2 deletion queue worker failed:', error.message));
+    }, 60 * 1000);
+    r2Cleanup.unref();
+    processR2DeletionQueue(20).catch(error => console.error('Initial R2 deletion queue run failed:', error.message));
     const messageCleanup = setInterval(() => {
       pool.query('DELETE FROM mesh_trip_messages WHERE expires_at <= NOW()').catch(error => console.error('Temporary chat cleanup failed:', error.message));
     }, 60 * 60 * 1000);
