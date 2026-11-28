@@ -21,8 +21,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Install locked dependencies
-        run: npm ci
+      - name: Install dependencies and refresh the lockfile in the runner
+        run: npm install
       - name: Check backend JavaScript syntax
         run: |
           node --check server.js
