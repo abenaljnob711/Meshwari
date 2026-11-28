@@ -214,6 +214,14 @@ async function processR2DeletionQueue(limit = 20) {
        WHERE next_attempt_at <= NOW()
        ORDER BY id FOR UPDATE SKIP LOCKED LIMIT $1`, [limit]
     );
+    if (due.rowCount) {
+      const ids = due.rows.map(row => row.id);
+      await client.query(
+        `UPDATE mesh_r2_deletion_queue
+         SET next_attempt_at = NOW() + INTERVAL '10 minutes'
+         WHERE id = ANY($1::bigint[])`, [ids]
+      );
+    }
     rows = due.rows;
     await client.query('COMMIT');
   } catch (error) {
