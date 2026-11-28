@@ -2055,60 +2055,130 @@ app.post('/api/admin/accounts/:id/issue-code', auth, role('admin'), asyncHandler
     message: delivery.status === 'manual' ? 'الإرسال التلقائي متوقف؛ سلّم الرمز يدوياً.' : 'تعذر الإرسال عبر واتساب؛ سلّم الرمز يدوياً.' });
 }));
 
-/* Admin changes driver status */
+/* Admin changes driver status. Keep account state, vehicle activation, and audit atomic. */
 app.patch('/api/admin/drivers/:id/status', auth, role('admin'), asyncHandler(async (req, res) => {
   const id = Number(req.params.id);
   const status = clean(req.body?.status, 20);
-  if (!Number.isSafeInteger(id) || !['active', 'rejected', 'blocked'].includes(status)) {
+  if (!Number.isSafeInteger(id) || id < 1 || !['active', 'rejected', 'blocked'].includes(status)) {
     return res.status(400).json({ error: 'بيانات غير صحيحة' });
   }
-  const exists=await pool.query("SELECT id FROM mesh_accounts WHERE id=$1 AND role='driver'",[id]);
-  if(!exists.rowCount)return res.status(404).json({error:'السائق غير موجود'});
-  if(status==='active'){
-    const docs=await pool.query("SELECT document_type FROM mesh_identity_documents WHERE account_id=$1",[id]);
-    const types=new Set(docs.rows.map(x=>x.document_type));
-    if(!['national_id_front','national_id_back','vehicle_documents','driver_selfie','vehicle_photo'].every(x=>types.has(x)))return res.status(409).json({error:'لا يمكن اعتماد السائق قبل استلام جميع مستندات الهوية والسيارة'});
-  }
-  const result = await pool.query(
-    `UPDATE mesh_accounts SET status = $1, verification_status=CASE WHEN $1='active' THEN 'verified' WHEN $1='rejected' THEN 'rejected' ELSE verification_status END, updated_at = NOW()
-     WHERE id = $2 AND role = 'driver' RETURNING id, status, verification_status`, [status, id]
-  );
-  if (status !== 'active') {
-    await pool.query('UPDATE mesh_driver_profiles SET is_off_duty = TRUE WHERE account_id = $1', [id]);
-  } else {
-    await pool.query(
-      `INSERT INTO mesh_driver_vehicles
-       (driver_id, car_type, car_model, car_color, plate_number, registration_number, vehicle_image_url, status, is_current)
-       SELECT account_id, car_type, car_model, car_color, plate_number, registration_number,
-         vehicle_image_url, 'approved', TRUE
-       FROM mesh_driver_profiles WHERE account_id = $1
-       AND NOT EXISTS (SELECT 1 FROM mesh_driver_vehicles WHERE driver_id = $1 AND is_current = TRUE)`, [id]
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const found = await client.query(
+      "SELECT id, role, lifecycle_state FROM mesh_accounts WHERE id=$1 FOR UPDATE", [id]
     );
-  }
-  await audit(adminActorId(req), 'driver_status', id, { status });
-  res.json({ ok: true, account: result.rows[0] });
+    if (!found.rowCount || found.rows[0].role !== 'driver') {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'السائق غير موجود' });
+    }
+    if (found.rows[0].lifecycle_state !== 'open') {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'لا يمكن اعتماد حساب موقوف أو مغلق' });
+    }
+    if (status === 'active') {
+      const docs = await client.query(
+        'SELECT document_type FROM mesh_identity_documents WHERE account_id=$1', [id]
+      );
+      const types = new Set(docs.rows.map(x => x.document_type));
+      if (!['national_id_front','national_id_back','vehicle_documents','driver_selfie','vehicle_photo'].every(x => types.has(x))) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'لا يمكن اعتماد السائق قبل استلام جميع مستندات الهوية والسيارة' });
+      }
+    }
+    const result = await client.query(
+      `UPDATE mesh_accounts SET status=$1,
+         verification_status=CASE WHEN $1='active' THEN 'verified' WHEN $1='rejected' THEN 'rejected' ELSE verification_status END,
+         updated_at=NOW()
+       WHERE id=$2 AND role='driver' AND lifecycle_state='open'
+       RETURNING id,status,verification_status`, [status, id]
+    );
+    if (!result.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'تغيرت حالة الحساب؛ أعد المحاولة' });
+    }
+    if (status !== 'active') {
+      await client.query('UPDATE mesh_driver_profiles SET is_off_duty=TRUE WHERE account_id=$1', [id]);
+    } else {
+      await client.query(
+        `INSERT INTO mesh_driver_vehicles
+         (driver_id,car_type,car_model,car_color,plate_number,registration_number,vehicle_image_url,status,is_current)
+         SELECT account_id,car_type,car_model,car_color,plate_number,registration_number,
+           vehicle_image_url,'approved',TRUE
+         FROM mesh_driver_profiles WHERE account_id=$1
+         AND NOT EXISTS (SELECT 1 FROM mesh_driver_vehicles WHERE driver_id=$1 AND is_current=TRUE)`, [id]
+      );
+    }
+    await client.query(
+      `INSERT INTO mesh_audit_logs(actor_id,action,target_id,details)
+       VALUES($1,'driver_status',$2,$3::jsonb)`,
+      [adminActorId(req), id, JSON.stringify({ status })]
+    );
+    await client.query('COMMIT');
+    res.json({ ok: true, account: result.rows[0] });
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch (rollbackError) {
+      console.error('Driver status rollback failed:', rollbackError.message);
+    }
+    throw error;
+  } finally { client.release(); }
 }));
 
-/* Admin changes passenger status */
+/* Admin changes passenger status. Account state and audit are committed together. */
 app.patch('/api/admin/passengers/:id/status', auth, role('admin'), asyncHandler(async (req, res) => {
   const id = Number(req.params.id);
   const status = clean(req.body?.status, 20);
-  if (!Number.isSafeInteger(id) || !['active', 'blocked', 'rejected'].includes(status)) {
+  if (!Number.isSafeInteger(id) || id < 1 || !['active', 'blocked', 'rejected'].includes(status)) {
     return res.status(400).json({ error: 'بيانات غير صحيحة' });
   }
-  const exists=await pool.query("SELECT id FROM mesh_accounts WHERE id=$1 AND role='passenger'",[id]);
-  if(!exists.rowCount)return res.status(404).json({error:'الراكب غير موجود'});
-  if(status==='active'){
-    const docs=await pool.query("SELECT document_type FROM mesh_identity_documents WHERE account_id=$1",[id]);
-    const types=new Set(docs.rows.map(x=>x.document_type));
-    if(!types.has('national_id_front')||!types.has('national_id_back'))return res.status(409).json({error:'لا يمكن اعتماد الراكب قبل استلام صورتي الهوية'});
-  }
-  const result = await pool.query(
-    `UPDATE mesh_accounts SET status = $1, verification_status=CASE WHEN $1='active' THEN 'verified' WHEN $1='rejected' THEN 'rejected' ELSE verification_status END, updated_at = NOW()
-     WHERE id = $2 AND role = 'passenger' RETURNING id, status, verification_status`, [status, id]
-  );
-  await audit(adminActorId(req), 'passenger_status', id, { status });
-  res.json({ ok: true, account: result.rows[0] });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const found = await client.query(
+      "SELECT id,role,lifecycle_state FROM mesh_accounts WHERE id=$1 FOR UPDATE", [id]
+    );
+    if (!found.rowCount || found.rows[0].role !== 'passenger') {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'الراكب غير موجود' });
+    }
+    if (found.rows[0].lifecycle_state !== 'open') {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'لا يمكن اعتماد حساب موقوف أو مغلق' });
+    }
+    if (status === 'active') {
+      const docs = await client.query(
+        'SELECT document_type FROM mesh_identity_documents WHERE account_id=$1', [id]
+      );
+      const types = new Set(docs.rows.map(x => x.document_type));
+      if (!types.has('national_id_front') || !types.has('national_id_back')) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'لا يمكن اعتماد الراكب قبل استلام صورتي الهوية' });
+      }
+    }
+    const result = await client.query(
+      `UPDATE mesh_accounts SET status=$1,
+         verification_status=CASE WHEN $1='active' THEN 'verified' WHEN $1='rejected' THEN 'rejected' ELSE verification_status END,
+         updated_at=NOW()
+       WHERE id=$2 AND role='passenger' AND lifecycle_state='open'
+       RETURNING id,status,verification_status`, [status, id]
+    );
+    if (!result.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'تغيرت حالة الحساب؛ أعد المحاولة' });
+    }
+    await client.query(
+      `INSERT INTO mesh_audit_logs(actor_id,action,target_id,details)
+       VALUES($1,'passenger_status',$2,$3::jsonb)`,
+      [adminActorId(req), id, JSON.stringify({ status })]
+    );
+    await client.query('COMMIT');
+    res.json({ ok: true, account: result.rows[0] });
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch (rollbackError) {
+      console.error('Passenger status rollback failed:', rollbackError.message);
+    }
+    throw error;
+  } finally { client.release(); }
 }));
 
 /* Administration trips */
