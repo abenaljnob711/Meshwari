@@ -72,8 +72,9 @@ main#app{padding:0 10px 12px;flex:1}
 .section-title-row span{font-size:12px;font-weight:700;color:var(--muted)}
 .count-pill{background:#10b981;color:#fff;border-radius:12px;padding:5px 12px;font-size:13px;font-weight:900}
 
-.vehicles-carousel{display:flex;gap:12px;overflow-x:auto;padding:6px 2px 12px;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}
-.vehicle-slide-card{flex:0 0 185px;background:var(--card);border:2px solid var(--border);border-radius:20px;padding:14px 12px;text-align:center;scroll-snap-align:center;box-shadow:0 4px 12px #00000008;cursor:pointer;transition:.15s}
+.vehicles-carousel{display:flex;gap:12px;overflow-x:auto;overflow-y:hidden;padding:6px max(2px,calc((100% - 185px)/2)) 12px;scroll-padding-inline:calc((100% - 185px)/2);scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;overscroll-behavior-inline:contain;direction:ltr;scrollbar-width:none}
+.vehicles-carousel::-webkit-scrollbar{display:none}
+.vehicle-slide-card{direction:rtl;flex:0 0 185px;background:var(--card);border:2px solid var(--border);border-radius:20px;padding:14px 12px;text-align:center;scroll-snap-align:center;box-shadow:0 4px 12px #00000008;cursor:pointer;transition:.15s}
 .vehicle-slide-card.active{border-color:#10b981;background:var(--green-soft)}
 .vehicle-emoji-box{font-size:38px;line-height:1.2;margin-bottom:8px}
 .vehicle-name{font-size:17px;font-weight:900;color:var(--fg)}
@@ -213,10 +214,13 @@ let chatMessages=[];
 let tripsList=[];
 
 const vehicles=[
- {id:'taxi', name:'تاكسي', desc:'4 ركاب • سريع داخل المدينة', tag:'داخل المدينة', emoji:'🚕'},
- {id:'family', name:'عائلية', desc:'6 ركاب • مساحة واسعة للرحلات', tag:'رحلات مريحة', emoji:'🚐'},
- {id:'comfort', name:'مريحة', desc:'4 ركاب • تجربة قيادة هادئة', tag:'الأكثر طلباً', emoji:'🚗'}
+ {id:'taxi', name:'تاكسي', desc:'سيارات الأجرة المسجلة', tag:'داخل المدينة', emoji:'🚕'},
+ {id:'foxy', name:'فوكسي', desc:'مركبات فوكسي المسجلة', tag:'فوكسي', emoji:'🚙'},
+ {id:'minibus', name:'باص صغير', desc:'حافلات صغيرة مسجلة', tag:'رحلات جماعية', emoji:'🚐'},
+ {id:'bus25', name:'باص 25 راكب', desc:'حافلات 25 راكب المسجلة', tag:'سعة أكبر', emoji:'🚌'}
 ];
+let registeredVehicleCounts={taxi:0,foxy:0,minibus:0,bus25:0};
+let vehicleCountsLoaded=false;
 
 document.body.dataset.theme=theme;
 const app=document.getElementById('app');
@@ -384,7 +388,7 @@ function renderHomeScreen(){
     <h3>${escapeHtml(t('vehicleTypes'))}</h3>
     <span>${escapeHtml(t('swipeHint'))}</span>
    </div>
-   <span class="count-pill">3 / 1</span>
+   <span class="count-pill" id="vehicleRegisteredTotal">—</span>
   </div>
 
   <div class="vehicles-carousel" id="vehiclesCarousel">
@@ -394,6 +398,7 @@ function renderHomeScreen(){
      <div class="vehicle-name">${escapeHtml(v.name)}</div>
      <div class="vehicle-desc">${escapeHtml(v.desc)}</div>
      <span class="vehicle-tag-pill">${escapeHtml(v.tag)}</span>
+     <div class="vehicle-desc" style="margin-top:9px"><strong id="vehicle-count-${v.id}">—</strong> مركبة مسجلة</div>
     </div>
    `).join('')}
   </div>
@@ -427,6 +432,7 @@ function renderHomeScreen(){
   </div>
  `;
  initPassengerMap();
+ loadRegisteredVehicleCounts();
 }
 
 function initPassengerMap(){
@@ -490,6 +496,36 @@ function sendTempChatMsg(){
  if(list){
   list.innerHTML=chatMessages.map(m=>`<p class="mb-1"><strong>${escapeHtml(m.sender)}:</strong> ${escapeHtml(m.text)}</p>`).join('');
   list.scrollTop=list.scrollHeight;
+ }
+}
+
+
+// Fetch category totals from approved, active driver registrations; never fabricate vehicle counts.
+function normalizeVehicleCategory(value){
+ const v=String(value||'').trim().toLowerCase();
+ if(v.includes('تاكسي')||v.includes('taxi'))return 'taxi';
+ if(v.includes('فوكسي')||v.includes('foxy')||v.includes('fox'))return 'foxy';
+ if(v.includes('باص صغير')||v.includes('small bus')||v.includes('minibus'))return 'minibus';
+ if(v.includes('25')||v.includes('خمسة وعشر')||v.includes('خمسه وعشر')||v.includes('باص كبير')||v==='bus')return 'bus25';
+ return null;
+}
+async function loadRegisteredVehicleCounts(){
+ if(vehicleCountsLoaded)return;
+ vehicleCountsLoaded=true;
+ try{
+  const data=await api('/passenger/vehicle-types');
+  registeredVehicleCounts={taxi:0,foxy:0,minibus:0,bus25:0};
+  for(const item of (Array.isArray(data.vehicleTypes)?data.vehicleTypes:[])){
+   const category=normalizeVehicleCategory(item.car_type);
+   if(category)registeredVehicleCounts[category]+=Number(item.count)||0;
+  }
+  for(const v of vehicles){const el=document.getElementById('vehicle-count-'+v.id);if(el)el.textContent=registeredVehicleCounts[v.id]}
+  const total=document.getElementById('vehicleRegisteredTotal');
+  if(total)total.textContent=Object.values(registeredVehicleCounts).reduce((a,b)=>a+b,0)+' مركبة';
+ }catch(error){
+  vehicleCountsLoaded=false;
+  const total=document.getElementById('vehicleRegisteredTotal');
+  if(total)total.textContent='تعذر تحميل العدد';
  }
 }
 
