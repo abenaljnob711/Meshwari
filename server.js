@@ -1062,6 +1062,11 @@ app.patch('/api/trips/:id/status', auth, asyncHandler(async(req,res)=>{
     // the chat available only while payment is still outstanding.
     if(status==='cancelled') await client.query('DELETE FROM mesh_trip_messages WHERE trip_id=$1',[id]);
     if(status==='completed' && t.payment_status==='paid') await client.query('DELETE FROM mesh_trip_messages WHERE trip_id=$1',[id]);
+    await client.query(
+      `INSERT INTO mesh_audit_logs(actor_id,action,target_id,details)
+       VALUES($1,'trip_status_changed',$2,$3::jsonb)`,
+      [req.user.sub,id,JSON.stringify({from:t.status,to:status,actorRole:req.user.role})]
+    );
     await client.query('COMMIT');
     res.json({ok:true,trip:updated.rows[0]});
   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
