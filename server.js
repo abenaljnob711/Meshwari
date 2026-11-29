@@ -13,6 +13,7 @@ const rateLimit = require('express-rate-limit');
 const PgRateLimitStore = require('./lib/pg-rate-limit-store');
 const path = require('path');
 const identityStorage = require('./lib/identity-storage');
+const { recordCashTripCommission } = require('./lib/record-cash-trip-commission');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -459,7 +460,7 @@ async function initDb() {
       ADD COLUMN IF NOT EXISTS lock_secret_hash TEXT;
 
     INSERT INTO mesh_settings(setting_key, setting_value)
-    VALUES ('base_fare','1000'), ('per_km_rate','300'),
+    VALUES ('base_fare','1000'), ('per_km_rate','300'), ('commission_rate','0'), ('default_currency','YER'),
       ('passenger_approval_mode','manual'), ('driver_approval_mode','manual'),
       ('whatsapp_otp_enabled','false'), ('whatsapp_otp_template',''), ('whatsapp_otp_language','ar')
     ON CONFLICT (setting_key) DO NOTHING;
@@ -992,8 +993,10 @@ app.post('/api/pretrip-chats/:id/convert',auth,role('passenger'),asyncHandler(as
        FOR UPDATE OF d`,[c.driver_id]);
     if(!driver.rowCount){await client.query('ROLLBACK');return res.status(409).json({error:'السائق لم يعد متاحاً'});}
     const trip=await client.query(
-      `INSERT INTO mesh_trips(passenger_id,driver_id,pickup_address,dropoff_address,pickup_lat,pickup_lng,dropoff_lat,dropoff_lng,fare_amount,status)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'requested') RETURNING *`,
+      `INSERT INTO mesh_trips(passenger_id,driver_id,pickup_address,dropoff_address,pickup_lat,pickup_lng,dropoff_lat,dropoff_lng,fare_amount,status,payment_method,currency_code,commission_rate_snapshot)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'requested','cash',
+         COALESCE((SELECT setting_value FROM mesh_settings WHERE setting_key='default_currency'),'YER'),
+         COALESCE((SELECT setting_value::numeric FROM mesh_settings WHERE setting_key='commission_rate'),'0')) RETURNING *`,
       [req.user.sub,c.driver_id,c.pickup_address,c.dropoff_address,c.pickup_lat,c.pickup_lng,c.dropoff_lat,c.dropoff_lng,c.agreed_fare]);
     await client.query("UPDATE mesh_pretrip_chats SET status='converted',converted_trip_id=$1,updated_at=NOW() WHERE id=$2",[trip.rows[0].id,id]);
     await client.query('DELETE FROM mesh_pretrip_chat_messages WHERE chat_id=$1',[id]);
@@ -1075,6 +1078,10 @@ app.patch('/api/trips/:id/status', auth, asyncHandler(async(req,res)=>{
     const updated=await client.query(
       `UPDATE mesh_trips SET status=$1,updated_at=NOW(),completed_at=CASE WHEN $1 IN ('completed','cancelled') THEN NOW() ELSE completed_at END WHERE id=$2 RETURNING *`,[status,id]
     );
+    if(status==='completed' && t.payment_method==='cash') {
+      await recordCashTripCommission(client, updated.rows[0]);
+      await client.query('UPDATE mesh_trips SET settlement_recorded_at=NOW() WHERE id=$1',[id]);
+    }
     // Cancellation closes the temporary chat immediately. A completed trip keeps
     // the chat available only while payment is still outstanding.
     if(status==='cancelled') await client.query('DELETE FROM mesh_trip_messages WHERE trip_id=$1',[id]);
