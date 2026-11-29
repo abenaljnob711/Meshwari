@@ -1,6 +1,19 @@
 -- Meshwari financial ledger foundation.
--- Apply only after reviewing current wallet balances and taking a verified backup.
+-- No historical wallet or trip balance is rewritten by this migration.
 BEGIN;
+
+ALTER TABLE mesh_trips ADD COLUMN IF NOT EXISTS payment_method VARCHAR(20);
+ALTER TABLE mesh_trips ADD COLUMN IF NOT EXISTS currency_code CHAR(3);
+ALTER TABLE mesh_trips ADD COLUMN IF NOT EXISTS commission_rate_snapshot NUMERIC(5,2);
+ALTER TABLE mesh_trips ADD COLUMN IF NOT EXISTS settlement_recorded_at TIMESTAMPTZ;
+DO $$ BEGIN
+  ALTER TABLE mesh_trips ADD CONSTRAINT mesh_trips_payment_method_check
+    CHECK (payment_method IS NULL OR payment_method IN ('cash','electronic'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN
+  ALTER TABLE mesh_trips ADD CONSTRAINT mesh_trips_commission_rate_check
+    CHECK (commission_rate_snapshot IS NULL OR commission_rate_snapshot BETWEEN 0 AND 100);
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 CREATE TABLE IF NOT EXISTS mesh_trip_financial_ledger (
   id BIGSERIAL PRIMARY KEY,
