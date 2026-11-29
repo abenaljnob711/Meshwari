@@ -67,4 +67,7 @@ ALTER TABLE mesh_driver_wallet_accounts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE mesh_trip_financial_ledger ENABLE ROW LEVEL SECURITY;
 ALTER TABLE mesh_driver_wallet_transactions ENABLE ROW LEVEL SECURITY;
 
+-- Access is exclusively through the authenticated backend, never the public Data API.
+REVOKE ALL ON mesh_driver_wallet_accounts, mesh_trip_financial_ledger, mesh_driver_wallet_transactions FROM PUBLIC, anon, authenticated;
+
 COMMIT;
