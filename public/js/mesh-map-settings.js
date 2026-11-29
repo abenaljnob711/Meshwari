@@ -207,6 +207,8 @@
  }
  window.MeshwariMapSettings={
   get:()=>({...prefs}),
+  setLanguage(language){if(language!=='ar'&&language!=='en')return false;prefs.language=language;save();applyLanguage();return true},
+  translate(value){return translateText(value,prefs.language==='en')},
   formatDistance(meters){const m=Math.max(0,Number(meters)||0);const en=prefs.language==='en';if(prefs.distanceUnit==='m')return Math.round(m).toLocaleString(en?'en-US':'ar')+(en?' m':' م');if(prefs.distanceUnit==='mi')return (m/1609.344).toLocaleString(en?'en-US':'ar',{maximumFractionDigits:2})+(en?' mi':' ميل');return (m/1000).toLocaleString(en?'en-US':'ar',{minimumFractionDigits:1,maximumFractionDigits:2})+(en?' km':' كم')},
   speak(message){if(!prefs.voice||!('speechSynthesis'in window))return false;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(String(message||''));u.lang=prefs.language==='en'&&prefs.voiceLanguage==='ar-YE'?'en-US':prefs.voiceLanguage; speechSynthesis.speak(u);return true}catch(e){return false}},
   applyOrientation,open3DPreview,close3DPreview,enableHeading
