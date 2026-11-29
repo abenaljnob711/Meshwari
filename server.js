@@ -14,6 +14,7 @@ const PgRateLimitStore = require('./lib/pg-rate-limit-store');
 const path = require('path');
 const identityStorage = require('./lib/identity-storage');
 const { recordCashTripCommission } = require('./lib/record-cash-trip-commission');
+const { recordTripPayment } = require('./lib/record-trip-payment');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -1165,26 +1166,37 @@ app.patch('/api/admin/trips/:id/payment',auth,role('admin'),asyncHandler(async(r
   const client=await pool.connect();
   try{
     await client.query('BEGIN');
-    const trip=await client.query('SELECT id,status,payment_status FROM mesh_trips WHERE id=$1 FOR UPDATE',[id]);
+    const trip=await client.query('SELECT * FROM mesh_trips WHERE id=$1 FOR UPDATE',[id]);
     if(!trip.rowCount){await client.query('ROLLBACK');return res.status(404).json({error:'الرحلة غير موجودة'});}
-    if(trip.rows[0].status!=='completed' && paymentStatus==='paid'){
+    const t=trip.rows[0];
+    if(t.status!=='completed' && paymentStatus==='paid'){
       await client.query('ROLLBACK');
       return res.status(409).json({error:'لا يمكن تأكيد الدفع قبل إكمال الرحلة'});
     }
-    if(trip.rows[0].payment_status==='paid' && paymentStatus==='unpaid'){
+    if(t.payment_status==='paid' && paymentStatus==='unpaid'){
       await client.query('ROLLBACK');
       return res.status(409).json({error:'تم إقفال الدفع لهذه الرحلة ولا يمكن إعادة فتح المحادثة'});
     }
-    const updated=await client.query('UPDATE mesh_trips SET payment_status=$1,updated_at=NOW() WHERE id=$2 RETURNING id,status,payment_status',[paymentStatus,id]);
-    if(paymentStatus==='paid' && trip.rows[0].status==='completed')
-      await client.query('DELETE FROM mesh_trip_messages WHERE trip_id=$1',[id]);
+    if(paymentStatus==='paid' && !t.settlement_recorded_at) {
+      if(t.payment_method==='electronic' && !req.body?.collectionConfirmed) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({error:'يجب تأكيد استلام قيمة الرحلة فعلياً قبل تسجيل التسوية الإلكترونية'});
+      }
+      await recordTripPayment(client,t);
+      await client.query('UPDATE mesh_trips SET settlement_recorded_at=NOW() WHERE id=$1',[id]);
+    }
+    const updated=await client.query(
+      'UPDATE mesh_trips SET payment_status=$1,updated_at=NOW() WHERE id=$2 RETURNING id,status,payment_status,settlement_recorded_at',
+      [paymentStatus,id]
+    );
+    if(paymentStatus==='paid') await client.query('DELETE FROM mesh_trip_messages WHERE trip_id=$1',[id]);
     await client.query(
       `INSERT INTO mesh_audit_logs(actor_id,action,target_id,details)
        VALUES($1,'trip_payment_status',$2,$3::jsonb)`,
-      [req.user.sub,id,JSON.stringify({paymentStatus})]
+      [req.user.sub,id,JSON.stringify({paymentStatus,paymentMethod:t.payment_method,settlementRecorded:!!updated.rows[0].settlement_recorded_at})]
     );
     await client.query('COMMIT');
-    res.json({ok:true,trip:updated.rows[0],chatLocked:paymentStatus==='paid' && trip.rows[0].status==='completed'});
+    res.json({ok:true,trip:updated.rows[0],chatLocked:paymentStatus==='paid'});
   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
 }));
 
