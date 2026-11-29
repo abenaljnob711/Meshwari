@@ -446,11 +446,18 @@ function renderHomeScreen(){
  loadRegisteredVehicleCounts();
 }
 
-function setPassengerMapStatus(message){
+function setPassengerMapStatus(message,allowRetry=false){
  const el=document.getElementById('passengerMapLoadStatus');
  if(!el)return;
  el.textContent=message||'';
  el.classList.toggle('visible',!!message);
+ if(message&&allowRetry){
+  const btn=document.createElement('button');
+  btn.type='button';btn.textContent='إعادة تحميل الخريطة';
+  btn.style.cssText='display:block;margin:8px auto 0;background:#10b981;color:#fff;padding:7px 12px;border-radius:10px';
+  btn.onclick=()=>{setPassengerMapStatus('جار إعادة تحميل الخريطة…');initPassengerMap();};
+  el.appendChild(btn);
+ }
 }
 function initPassengerMap(){
  const el=document.getElementById('passengerMap');
@@ -469,7 +476,7 @@ function initPassengerMap(){
    const fallback=L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',{
     maxZoom:19,subdomains:'abcd',keepBuffer:3,updateWhenIdle:true,attribution:'© OpenStreetMap © CARTO'
    }).addTo(passengerMap);
-   fallback.on('tileerror',()=>setPassengerMapStatus('تعذر تحميل خرائط الطرق. تحقق من الإنترنت ثم اضغط إعادة المحاولة.'));
+   fallback.on('tileerror',()=>setPassengerMapStatus('تعذر تحميل خرائط الطرق. تحقق من الإنترنت ثم أعد المحاولة.',true));
    fallback.on('load',()=>setPassengerMapStatus(''));
   }
  });
@@ -498,8 +505,8 @@ function locatePassengerNow(){
   pickupText='موقعي الحالي ('+pos.coords.latitude.toFixed(4)+', '+pos.coords.longitude.toFixed(4)+')';
   const label=document.getElementById('pickupMainLabel');
   if(label)label.textContent=pickupText;
+  initPassengerMap();
   if(passengerMap)passengerMap.setView(userLatLng,17,{animate:true});
-  else initPassengerMap();
   setPassengerMapStatus('');
  },err=>{
   const message=err.code===1?'اسمح للتطبيق بالوصول إلى الموقع من إعدادات الهاتف.':err.code===2?'تعذر تحديد الموقع. فعّل GPS وحاول مجددًا.':'انتهت مهلة تحديد الموقع. حاول مرة أخرى.';
