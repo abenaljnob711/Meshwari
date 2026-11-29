@@ -1942,7 +1942,7 @@ app.patch('/api/admin/wallet-funding-requests/:id',auth,role('admin'),asyncHandl
     );
     await client.query('COMMIT');
     res.json({ok:true,request:updated.rows[0]});
-  }catch(error){await client.query('ROLLBACK');if(error.message==='الرصيد القابل للسحب غير كافٍ'||error.message.includes('غير موجودة'))return res.status(409).json({error:error.message});throw error;}
+  }catch(error){await client.query('ROLLBACK');if(error.message==='الرصيد القابل للسحب غير كافٍ'||error.message.includes('غير موجودة')||error.message.startsWith('أكد'))return res.status(409).json({error:error.message});throw error;}
   finally{client.release();}
 }));
 
