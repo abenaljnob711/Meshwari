@@ -76,6 +76,7 @@ jobs:
         run: |
           set -euo pipefail
           test -f public/admin.html
+          test -f public/icon-512.png
           test -f capacitor.admin.config.json
           mkdir -p build/admin/admin-build
           cp -R public/. build/admin/admin-build/
@@ -92,14 +93,14 @@ jobs:
           fs.writeFileSync(file, html);
           NODE
           cp capacitor.admin.config.json build/admin/capacitor.config.json
-      - name: Create Android projects
+      - name: Create Android projects and apply approved app icon
         shell: bash
         run: |
           set -euo pipefail
           for app in passenger driver admin; do
             cd "$GITHUB_WORKSPACE/build/$app"
             cat > package.json <<'EOF'
-          {"name":"meshwari-mobile","version":"1.0.0","private":true,"dependencies":{"@capacitor/core":"7.4.3","@capacitor/android":"7.4.3","@capacitor/preferences":"7.0.1"},"devDependencies":{"@capacitor/cli":"7.4.3","esbuild":"0.25.5"}}
+          {"name":"meshwari-mobile","version":"1.0.0","private":true,"dependencies":{"@capacitor/core":"7.4.3","@capacitor/android":"7.4.3","@capacitor/preferences":"7.0.1"},"devDependencies":{"@capacitor/cli":"7.4.3","esbuild":"0.25.5","sharp":"^0.34.3"}}
           EOF
             npm install --no-audit --no-fund
             if [ "$app" = "passenger" ]; then
@@ -115,6 +116,8 @@ jobs:
             fi
             npx cap add android
             npx cap sync android
+            node "$GITHUB_WORKSPACE/scripts/generate-android-icons.js"
+            cd "$GITHUB_WORKSPACE"
           done
       - name: Build APKs
         shell: bash
