@@ -617,12 +617,22 @@ app.post('/api/register', registrationLimiter, asyncHandler(async (req, res) => 
 
     if (requestedRole === 'passenger') {
       await client.query('INSERT INTO mesh_passenger_profiles(account_id) VALUES ($1)', [id]);
+      await client.query(
+        `INSERT INTO mesh_passenger_wallet_accounts(passenger_id,currency_code)
+         VALUES($1,COALESCE((SELECT upper(setting_value) FROM mesh_settings WHERE setting_key='default_currency'),'YER'))
+         ON CONFLICT(passenger_id,currency_code) DO NOTHING`, [id]
+      );
     } else {
       await client.query(
         `INSERT INTO mesh_driver_profiles
          (account_id, car_type, car_model, car_color, plate_number, registration_number)
          VALUES ($1,$2,$3,$4,$5,$6)`,
         [id, ...carValues]
+      );
+      await client.query(
+        `INSERT INTO mesh_driver_wallet_accounts(driver_id,currency_code)
+         VALUES($1,COALESCE((SELECT upper(setting_value) FROM mesh_settings WHERE setting_key='default_currency'),'YER'))
+         ON CONFLICT(driver_id,currency_code) DO NOTHING`, [id]
       );
     }
     for (const doc of identityDocuments) {
