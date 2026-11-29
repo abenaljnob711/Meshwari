@@ -576,8 +576,8 @@ let driverNavigation={trip:null,map:null,line:null,marker:null,steps:[],stepInde
 function driverNavSpeak(text){if(!text||!window.MeshwariMapSettings?.get()?.voice||!('speechSynthesis'in window))return;window.MeshwariMapSettings.speak(text)}
 function driverManeuverText(step){
  const m=step.maneuver||{},type=m.type||'continue',modifier=m.modifier||'';
- const names={depart:'ابدأ السير',turn:'انعطف',new name:'استمر في الطريق',continue:'واصل السير',merge:'اندماج',on ramp:'ادخل المنحدر',off ramp:'اخرج من المنحدر',fork:'اتبع التفرع',roundabout:'ادخل الدوار',rotary:'ادخل الدوار',arrive:'وصلت إلى وجهتك',end of road:'نهاية الطريق'};
- return (names[type]||'واصل السير')+(modifier?' '+({left:'يساراً',right:'يميناً',slight left:'يساراً قليلاً',slight right:'يميناً قليلاً',sharp left:'يساراً حاداً',sharp right:'يميناً حاداً',uturn:'استدر للخلف'}[modifier]||modifier):'')+(step.name?' على '+step.name:'');
+ const names={depart:'ابدأ السير',turn:'انعطف','new name':'استمر في الطريق',continue:'واصل السير',merge:'اندماج','on ramp':'ادخل المنحدر','off ramp':'اخرج من المنحدر',fork:'اتبع التفرع',roundabout:'ادخل الدوار',rotary:'ادخل الدوار',arrive:'وصلت إلى وجهتك','end of road':'نهاية الطريق'};
+ return (names[type]||'واصل السير')+(modifier?' '+({left:'يساراً',right:'يميناً','slight left':'يساراً قليلاً','slight right':'يميناً قليلاً','sharp left':'يساراً حاداً','sharp right':'يميناً حاداً',uturn:'استدر للخلف'}[modifier]||modifier):'')+(step.name?' على '+step.name:'');
 }
 function driverDistanceMeters(a,b){const R=6371000,rad=v=>v*Math.PI/180,dLat=rad(b[0]-a[0]),dLon=rad(b[1]-a[1]),x=Math.sin(dLat/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(dLon/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
 function updateDriverNavigationPosition(position){
