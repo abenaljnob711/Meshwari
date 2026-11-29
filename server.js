@@ -1093,8 +1093,9 @@ app.patch('/api/trips/:id/status', auth, asyncHandler(async(req,res)=>{
       `UPDATE mesh_trips SET status=$1,updated_at=NOW(),completed_at=CASE WHEN $1 IN ('completed','cancelled') THEN NOW() ELSE completed_at END WHERE id=$2 RETURNING *`,[status,id]
     );
     if(status==='completed' && t.payment_method==='cash') {
+      // Record the driver's commission debt now; settlement_recorded_at is reserved
+      // for the later confirmed collection of that debt/payment.
       await recordCashTripCommission(client, updated.rows[0]);
-      await client.query('UPDATE mesh_trips SET settlement_recorded_at=NOW() WHERE id=$1',[id]);
     }
     // Cancellation closes the temporary chat immediately. A completed trip keeps
     // the chat available only while payment is still outstanding.
