@@ -35,7 +35,7 @@ main#app{padding:0 10px 12px;flex:1}
 #passengerMap{height:74dvh;min-height:480px;max-height:900px;width:100%;z-index:1}.map-box-wrap{position:relative;border-radius:0 0 26px 26px;overflow:hidden;border:0;box-shadow:none;background:#e5e7eb;margin:0 -10px 12px;width:calc(100% + 20px)}
 /* map height is expanded above to give route selection more room */
 .map-city-badge{position:absolute;top:12px;right:12px;z-index:500;background:#ffffffeb;color:#111827;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:900;box-shadow:0 2px 8px #0000001a}
-.map-you-badge{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);z-index:500;background:#2563eb;color:#fff;padding:5px 14px;border-radius:999px;font-size:12px;font-weight:900;box-shadow:0 3px 10px #2563eb44;pointer-events:none}
+.map-you-badge{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);z-index:500;background:#2563eb;color:#fff;padding:9px 18px;border:0;border-radius:999px;font-size:14px;font-weight:900;box-shadow:0 3px 10px #2563eb44;cursor:pointer;pointer-events:auto;min-height:46px}.map-load-status{position:absolute;top:12px;left:12px;z-index:500;max-width:70%;background:#fff;color:#374151;padding:7px 10px;border-radius:12px;font-size:12px;font-weight:800;box-shadow:0 2px 8px #0002;display:none}.map-load-status.visible{display:block}
 
 /* Location & destination cards matching screenshot 1 */
 .mw-card{background:var(--card);border:1px solid var(--border);border-radius:20px;padding:13px 14px;box-shadow:0 4px 12px #00000008;margin-bottom:10px}
@@ -340,7 +340,8 @@ function renderHomeScreen(){
   <div class="map-box-wrap">
    <div id="passengerMap" role="application" aria-label="خريطة تحديد موقع الانطلاق والوجهة"></div>
    <div class="map-city-badge">📍 ${escapeHtml(t('region'))}</div>
-   <div class="map-you-badge">${escapeHtml(t('youHere'))}</div>
+   <div id="passengerMapLoadStatus" class="map-load-status" role="status" aria-live="polite"></div>
+   <button type="button" class="map-you-badge" onclick="locatePassengerNow()">${escapeHtml(t('youHere'))}</button>
   </div>
 
   <div class="mw-card pickup-card-row" onclick="locatePassengerNow()">
@@ -445,16 +446,43 @@ function renderHomeScreen(){
  loadRegisteredVehicleCounts();
 }
 
+function setPassengerMapStatus(message,allowRetry=false){
+ const el=document.getElementById('passengerMapLoadStatus');
+ if(!el)return;
+ el.textContent=message||'';
+ el.classList.toggle('visible',!!message);
+ if(message&&allowRetry){
+  const btn=document.createElement('button');
+  btn.type='button';btn.textContent='إعادة تحميل الخريطة';
+  btn.style.cssText='display:block;margin:8px auto 0;background:#10b981;color:#fff;padding:7px 12px;border-radius:10px';
+  btn.onclick=()=>{setPassengerMapStatus('جار إعادة تحميل الخريطة…');initPassengerMap();};
+  el.appendChild(btn);
+ }
+}
 function initPassengerMap(){
  const el=document.getElementById('passengerMap');
  if(!el||!window.L)return;
  if(passengerMap){passengerMap.remove();passengerMap=null;}
  passengerMap=L.map(el,{zoomControl:true,attributionControl:false}).setView(userLatLng,12);
- L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:17}).addTo(passengerMap);
+ let fallbackStarted=false, tileErrors=0;
+ const primary=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+  maxZoom:19,keepBuffer:3,updateWhenIdle:true,attribution:'© OpenStreetMap'
+ }).addTo(passengerMap);
+ primary.on('tileerror',()=>{
+  tileErrors++;
+  if(tileErrors>=2&&!fallbackStarted&&passengerMap){
+   fallbackStarted=true;
+   passengerMap.removeLayer(primary);
+   const fallback=L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',{
+    maxZoom:19,subdomains:'abcd',keepBuffer:3,updateWhenIdle:true,attribution:'© OpenStreetMap © CARTO'
+   }).addTo(passengerMap);
+   fallback.on('tileerror',()=>setPassengerMapStatus('تعذر تحميل خرائط الطرق. تحقق من الإنترنت ثم أعد المحاولة.',true));
+   fallback.on('load',()=>setPassengerMapStatus(''));
+  }
+ });
+ primary.on('load',()=>setPassengerMapStatus(''));
  L.circleMarker(userLatLng,{radius:9,color:'#fff',weight:2.5,fillColor:'#2563eb',fillOpacity:1}).addTo(passengerMap);
- if(destLatLng){
-  L.circleMarker(destLatLng,{radius:8,color:'#fff',weight:2,fillColor:'#ef4444',fillOpacity:1}).addTo(passengerMap);
- }
+ if(destLatLng)L.circleMarker(destLatLng,{radius:8,color:'#fff',weight:2,fillColor:'#ef4444',fillOpacity:1}).addTo(passengerMap);
  passengerMap.on('click',e=>{
   destLatLng=[e.latlng.lat,e.latlng.lng];
   destinationText=e.latlng.lat.toFixed(4)+', '+e.latlng.lng.toFixed(4);
@@ -464,18 +492,26 @@ function initPassengerMap(){
   if(inp)inp.value=destinationText;
   initPassengerMap();
  });
- setTimeout(()=>passengerMap&&passengerMap.invalidateSize(),200);
+ setTimeout(()=>passengerMap&&passengerMap.invalidateSize(),250);
 }
-
 function locatePassengerNow(){
- if(!navigator.geolocation)return;
+ if(!navigator.geolocation){
+  setPassengerMapStatus('خدمة تحديد الموقع غير متاحة على هذا الجهاز.');
+  return;
+ }
+ setPassengerMapStatus('جارٍ تحديد موقعك…');
  navigator.geolocation.getCurrentPosition(pos=>{
   userLatLng=[pos.coords.latitude,pos.coords.longitude];
   pickupText='موقعي الحالي ('+pos.coords.latitude.toFixed(4)+', '+pos.coords.longitude.toFixed(4)+')';
-  const el=document.getElementById('pickupMainLabel');
-  if(el)el.textContent=pickupText;
+  const label=document.getElementById('pickupMainLabel');
+  if(label)label.textContent=pickupText;
   initPassengerMap();
- },()=>{});
+  if(passengerMap)passengerMap.setView(userLatLng,17,{animate:true});
+  setPassengerMapStatus('');
+ },err=>{
+  const message=err.code===1?'اسمح للتطبيق بالوصول إلى الموقع من إعدادات الهاتف.':err.code===2?'تعذر تحديد الموقع. فعّل GPS وحاول مجددًا.':'انتهت مهلة تحديد الموقع. حاول مرة أخرى.';
+  setPassengerMapStatus(message);
+ },{enableHighAccuracy:true,maximumAge:5000,timeout:20000});
 }
 
 function openDestinationPrompt(){
