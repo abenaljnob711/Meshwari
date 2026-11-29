@@ -553,6 +553,7 @@ html,body{overscroll-behavior-y:contain}
 let driverPanelTimer=null,driverOpenChatId=null,driverLocationWatchId=null,driverLocationLastSent=0;
 async function sendDriverLocation(position){
  if(!account||account.role!=='driver'||!token||account.is_off_duty)return;
+ updateDriverNavigationPosition(position);
  const now=Date.now();if(now-driverLocationLastSent<12000)return;
  driverLocationLastSent=now;
  try{await api('/driver/location',{latitude:position.coords.latitude,longitude:position.coords.longitude},'PUT')}
@@ -571,10 +572,57 @@ function startDriverLocation(){
  navigator.geolocation.getCurrentPosition(sendDriverLocation,()=>{}, {enableHighAccuracy:true,maximumAge:5000,timeout:12000});
 }
 
+let driverNavigation={trip:null,map:null,line:null,marker:null,steps:[],stepIndex:0,lastAnnouncement:-1,lastReroute:0};
+function driverNavSpeak(text){if(!text||!window.MeshwariMapSettings?.get()?.voice||!('speechSynthesis'in window))return;window.MeshwariMapSettings.speak(text)}
+function driverManeuverText(step){
+ const m=step.maneuver||{},type=m.type||'continue',modifier=m.modifier||'';
+ const names={depart:'ابدأ السير',turn:'انعطف',new name:'استمر في الطريق',continue:'واصل السير',merge:'اندماج',on ramp:'ادخل المنحدر',off ramp:'اخرج من المنحدر',fork:'اتبع التفرع',roundabout:'ادخل الدوار',rotary:'ادخل الدوار',arrive:'وصلت إلى وجهتك',end of road:'نهاية الطريق'};
+ return (names[type]||'واصل السير')+(modifier?' '+({left:'يساراً',right:'يميناً',slight left:'يساراً قليلاً',slight right:'يميناً قليلاً',sharp left:'يساراً حاداً',sharp right:'يميناً حاداً',uturn:'استدر للخلف'}[modifier]||modifier):'')+(step.name?' على '+step.name:'');
+}
+function driverDistanceMeters(a,b){const R=6371000,rad=v=>v*Math.PI/180,dLat=rad(b[0]-a[0]),dLon=rad(b[1]-a[1]),x=Math.sin(dLat/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(dLon/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
+function updateDriverNavigationPosition(position){
+ if(!driverNavigation.trip)return;
+ const p=[position.coords.latitude,position.coords.longitude];
+ if(driverNavigation.marker)driverNavigation.marker.setLatLng(p);
+ const step=driverNavigation.steps[driverNavigation.stepIndex];if(!step)return;
+ const loc=step.maneuver?.location;if(!loc)return;
+ const distance=driverDistanceMeters(p,[loc[1],loc[0]]);
+ const label=driverManeuverText(step),meters=Math.max(0,Math.round(distance));
+ const box=document.getElementById('driverNavInstruction');if(box)box.textContent=distance<35?'الآن: '+label:'بعد '+(meters>=1000?(meters/1000).toFixed(1)+' كم':meters+' م')+': '+label;
+ if(distance<45&&driverNavigation.lastAnnouncement!==driverNavigation.stepIndex){driverNavigation.lastAnnouncement=driverNavigation.stepIndex;driverNavSpeak('بعد قليل، '+label);driverNavigation.stepIndex=Math.min(driverNavigation.stepIndex+1,driverNavigation.steps.length-1)}
+ const offRoute=driverNavigation.line&&driverNavigation.line.getLatLngs().length?Math.min(...driverNavigation.line.getLatLngs().filter((_,i)=>i%Math.max(1,Math.floor(driverNavigation.line.getLatLngs().length/40))===0).map(x=>driverDistanceMeters(p,[x.lat,x.lng]))):0;
+ if(offRoute>90&&Date.now()-driverNavigation.lastReroute>20000){driverNavigation.lastReroute=Date.now();buildDriverNavigationRoute(p,driverNavigation.trip)}
+}
+async function buildDriverNavigationRoute(origin,trip){
+ const dest=[Number(trip.dropoff_lat),Number(trip.dropoff_lng)];if(!Number.isFinite(dest[0])||!Number.isFinite(dest[1]))throw new Error('إحداثيات الوجهة غير متوفرة لهذه الرحلة');
+ const url='https://router.project-osrm.org/route/v1/driving/'+origin[1]+','+origin[0]+';'+dest[1]+','+dest[0]+'?overview=full&geometries=geojson&steps=true';
+ const response=await fetch(url);if(!response.ok)throw new Error('تعذر الاتصال بخدمة تخطيط المسار');
+ const data=await response.json();if(data.code!=='Ok'||!data.routes?.[0])throw new Error('لم يتم العثور على طريق إلى الوجهة');
+ const route=data.routes[0],coords=route.geometry.coordinates.map(c=>[c[1],c[0]]);
+ if(driverNavigation.line)driverNavigation.map?.removeLayer(driverNavigation.line);
+ if(driverNavigation.map){driverNavigation.line=L.polyline(coords,{color:'#087fdb',weight:7,opacity:.88}).addTo(driverNavigation.map);driverNavigation.map.fitBounds(driverNavigation.line.getBounds(),{padding:[35,35]})}
+ driverNavigation.steps=(route.legs||[]).flatMap(l=>l.steps||[]).filter(st=>st.maneuver?.location);driverNavigation.stepIndex=0;driverNavigation.lastAnnouncement=-1;
+ const distance=route.distance>=1000?(route.distance/1000).toFixed(1)+' كم':Math.round(route.distance)+' م';
+ const duration=Math.round(route.duration/60);
+ const summary=document.getElementById('driverNavSummary');if(summary)summary.textContent='المسافة '+distance+' · الوقت التقريبي '+duration+' دقيقة';
+ const instruction=document.getElementById('driverNavInstruction');if(instruction)instruction.textContent=driverNavigation.steps.length?driverManeuverText(driverNavigation.steps[0]):'اتبع المسار الأزرق';
+ driverNavSpeak('تم تحديث المسار. '+(driverNavigation.steps[0]?driverManeuverText(driverNavigation.steps[0]):'اتبع المسار الأزرق'));
+}
+async function startDriverNavigation(tripId){
+ const trips=await api('/driver/trips',undefined,'GET'),trip=(trips.trips||[]).find(t=>Number(t.id)===Number(tripId));
+ if(!trip)throw new Error('الرحلة غير موجودة أو لم تعد نشطة');
+ if(!navigator.geolocation)throw new Error('تحديد الموقع غير مدعوم على هذا الجهاز');
+ if(!Number.isFinite(Number(trip.dropoff_lat))||!Number.isFinite(Number(trip.dropoff_lng)))throw new Error('لا توجد إحداثيات وجهة محفوظة لهذه الرحلة؛ لا يمكن بدء ملاحة موثوقة');
+ driverNavigation.trip=trip;
+ const panel=document.getElementById('driverNavigationPanel');if(panel)panel.hidden=false;
+ const mapEl=document.getElementById('driverNavigationMap');
+ if(mapEl&&window.L&&!driverNavigation.map){driverNavigation.map=L.map(mapEl,{zoomControl:true}).setView([14.5404,49.125],14);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(driverNavigation.map)}
+ navigator.geolocation.getCurrentPosition(async pos=>{try{const p=[pos.coords.latitude,pos.coords.longitude];if(driverNavigation.marker)driverNavigation.marker.setLatLng(p);else if(driverNavigation.map)driverNavigation.marker=L.circleMarker(p,{radius:9,color:'#fff',weight:3,fillColor:'#168cff',fillOpacity:1}).addTo(driverNavigation.map);await buildDriverNavigationRoute(p,trip)}catch(e){alert(e.message)}},{enableHighAccuracy:true,timeout:15000,maximumAge:3000});
+}
 const statusLabel={requested:'طلب جديد',accepted:'وافق السائق',arrived:'وصل السائق',in_progress:'الرحلة جارية',completed:'مكتملة',cancelled:'ملغاة'};
 function ensurePanels(){
  if(!account||account.role!=='driver')return;
- if(!document.getElementById('driverTripsPanel'))app.insertAdjacentHTML('beforeend','<section class="card mt-3" id="driverTripsPanel"><h3 class="font-bold text-lg">الطلبات والرحلات</h3><div id="driverTripsContent" class="small muted mt-2">جارٍ تحميل الطلبات...</div></section><section class="card mt-3" id="driverPretripPanel"><h3 class="font-bold text-lg">محادثات التفاوض</h3><div id="driverPretripContent" class="small muted mt-2">جارٍ تحميل المحادثات...</div></section>');
+ if(!document.getElementById('driverTripsPanel'))app.insertAdjacentHTML('beforeend','<section class="card mt-3" id="driverTripsPanel"><h3 class="font-bold text-lg">الطلبات والرحلات</h3><section id="driverNavigationPanel" class="card mt-2" hidden><b>الملاحة الصوتية</b><p id="driverNavInstruction" class="mt-2 font-bold" aria-live="polite">جارٍ تجهيز المسار...</p><p id="driverNavSummary" class="small mt-1"></p><div id="driverNavigationMap" style="height:280px;border-radius:16px;overflow:hidden;margin-top:10px"></div></section><div id="driverTripsContent" class="small muted mt-2">جارٍ تحميل الطلبات...</div></section><section class="card mt-3" id="driverPretripPanel"><h3 class="font-bold text-lg">محادثات التفاوض</h3><div id="driverPretripContent" class="small muted mt-2">جارٍ تحميل المحادثات...</div></section>');
 }
 async function loadDriverWork(){
  if(!account||account.role!=='driver'||!token)return;
@@ -586,10 +634,11 @@ async function loadDriverWork(){
   if(tripsBox)tripsBox.innerHTML=trips.length?trips.map(t=>{
    const next={requested:'accepted',accepted:'arrived',arrived:'in_progress',in_progress:'completed'}[t.status];
    const label={accepted:'قبول الرحلة',arrived:'وصلت إلى الراكب',in_progress:'بدء الرحلة',completed:'إنهاء الرحلة'}[next]||'';
-   return '<article class="border-b py-3"><b>رحلة #'+Number(t.id)+' · '+escapeHtml(statusLabel[t.status]||t.status)+'</b><p class="mt-1">الوجهة: '+escapeHtml(t.dropoff_address||'—')+'</p><p>الراكب: '+escapeHtml(t.passenger_name||'—')+'</p><p>الأجرة: '+escapeHtml(t.fare_amount||'—')+' ريال</p>'+(next?'<button class="primary w-full mt-2" data-driver-trip="'+Number(t.id)+'" data-next-status="'+next+'">'+label+'</button>':'')+'</article>';
+   return '<article class="border-b py-3"><b>رحلة #'+Number(t.id)+' · '+escapeHtml(statusLabel[t.status]||t.status)+'</b><p class="mt-1">الوجهة: '+escapeHtml(t.dropoff_address||'—')+'</p><p>الراكب: '+escapeHtml(t.passenger_name||'—')+'</p><p>الأجرة: '+escapeHtml(t.fare_amount||'—')+' ريال</p>'+(next?'<button class="primary w-full mt-2" data-driver-trip="'+Number(t.id)+'" data-next-status="'+next+'">'+label+'</button>':'')+(['accepted','arrived','in_progress'].includes(t.status)?'<button class="tab w-full mt-2" data-driver-nav="'+Number(t.id)+'">ابدأ الملاحة إلى الوجهة</button>':'')+'</article>';
   }).join(''):'<p class="muted mt-2">لا توجد طلبات أو رحلات حالية.</p>';
   if(chatsBox)chatsBox.innerHTML=(cd.chats||[]).length?cd.chats.map(c=>'<article class="border-b py-3"><b>محادثة تفاوض #'+Number(c.id)+'</b><p class="small mt-1">الوجهة: '+escapeHtml(c.dropoff_address||'—')+'</p><p class="small">الحالة: '+(c.status==='agreed'?'تم الاتفاق على الأجرة':'بانتظار التفاوض')+'</p><button class="tab w-full mt-2" data-driver-chat="'+Number(c.id)+'">فتح المحادثة</button></article>').join(''):'<p class="muted mt-2">لا توجد محادثات تفاوض حالياً.</p>';
   app.querySelectorAll('[data-driver-trip]').forEach(b=>b.onclick=async()=>{try{await api('/trips/'+Number(b.dataset.driverTrip)+'/status',{status:b.dataset.nextStatus},'PATCH');await loadDriverWork()}catch(e){alert(e.message)}});
+  app.querySelectorAll('[data-driver-nav]').forEach(b=>b.onclick=async()=>{try{await startDriverNavigation(Number(b.dataset.driverNav))}catch(e){alert(e.message)}});
   app.querySelectorAll('[data-driver-chat]').forEach(b=>b.onclick=()=>openDriverPretripChat(Number(b.dataset.driverChat)));
   if(driverOpenChatId&&chatsBox&&!chatsBox.contains(document.activeElement))await openDriverPretripChat(driverOpenChatId);
  }catch(e){if(tripsBox)tripsBox.textContent=e.message;if(chatsBox)chatsBox.textContent=e.message}
