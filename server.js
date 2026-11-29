@@ -1742,7 +1742,7 @@ app.put('/api/admin/financial-settings', auth, role('admin'), asyncHandler(async
     await client.query(
       `INSERT INTO mesh_audit_logs(actor_id,action,target_id,details)
        VALUES($1,'financial_settings_updated',NULL,$2::jsonb)`,
-      [actorId && /^\\d+$/.test(String(actorId)) ? actorId : null,
+      [actorId && /^\d+$/.test(String(actorId)) ? actorId : null,
        JSON.stringify({commissionRate:rate,defaultCurrency:currency})]
     );
     await client.query('COMMIT');
