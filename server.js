@@ -174,6 +174,8 @@ const adminPermissionForRequest = req => {
   const method = String(req.method || 'GET').toUpperCase();
   if (path === '/admin/whatsapp/settings') return 'manage_whatsapp_settings';
   if (path === '/admin/whatsapp/test') return 'manage_whatsapp_settings';
+  if (path === '/admin/financial-settings' || path === '/admin/financial-wallets') return 'manage_finance';
+  if (path === '/driver/wallet') return 'manage_finance';
   if (path === '/admin/accounts' && method === 'GET') return 'issue_otp';
   if (path === '/admin/otp-eligible-accounts') return 'issue_otp';
   if (/^\/admin\/accounts\/\d+\/issue-code$/.test(path) && method === 'POST') return 'issue_otp';
@@ -1584,7 +1586,7 @@ app.post('/api/admin/managers', auth, role('admin'), adminRecoveryLimiter, async
   if (!req.user.isOwner) return res.status(403).json({ error: 'هذه العملية للمدير الرئيسي فقط' });
   const username = clean(req.body?.username, 100);
   const password = String(req.body?.password || '');
-  const allowed = new Set(['manage_whatsapp_settings', 'issue_otp']);
+  const allowed = new Set(['manage_whatsapp_settings', 'issue_otp', 'manage_finance']);
   const permissions = Array.isArray(req.body?.permissions) ? [...new Set(req.body.permissions)] : [];
   if (username.length < 3 || !validAdminPassword(password) || permissions.some(x => !allowed.has(x))) {
     return res.status(400).json({ error: 'تحقق من اسم المستخدم وكلمة المرور والصلاحيات المحددة' });
@@ -1613,7 +1615,7 @@ app.patch('/api/admin/managers/:id', auth, role('admin'), adminRecoveryLimiter, 
   if (!req.user.isOwner) return res.status(403).json({ error: 'هذه العملية للمدير الرئيسي فقط' });
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'معرف المدير غير صحيح' });
-  const allowed = new Set(['manage_whatsapp_settings', 'issue_otp']);
+  const allowed = new Set(['manage_whatsapp_settings', 'issue_otp', 'manage_finance']);
   const permissions = Array.isArray(req.body?.permissions) ? [...new Set(req.body.permissions)] : null;
   const isActive = typeof req.body?.isActive === 'boolean' ? req.body.isActive : null;
   const password = typeof req.body?.password === 'string' ? req.body.password : null;
