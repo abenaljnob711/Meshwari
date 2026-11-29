@@ -1,8 +1,8 @@
 /* Shared Meshwari role-app visual system: passenger-aligned */
 :root{
- --bg:#e9e9e9!important;--card:#fff!important;--fg:#17221c!important;--text:#17221c!important;
+ --bg:#e9e9e9!important;--card:#fff!important;--panel:#fff!important;--panel2:#f7faf8!important;--fg:#17221c!important;--text:#17221c!important;
  --muted:#68736d!important;--accent:#00c853!important;--green:#00c853!important;
- --green-dark:#008f3b!important;--primary:#00c853!important;--danger:#dc3545!important;
+ --green-dark:#008f3b!important;--primary:#00c853!important;--blue:#00c853!important;--danger:#dc3545!important;
  --danger-soft:#ffe4e6!important;--border:#e5e7eb!important;
  --shadow:0 3px 14px rgba(0,0,0,.07)!important;
 }
