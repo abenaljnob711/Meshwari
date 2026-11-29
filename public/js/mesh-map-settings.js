@@ -54,7 +54,7 @@
   btn.addEventListener('click',()=>{panel.classList.add('open');if(prefs.orientation!=='auto')applyOrientation();});
   panel.addEventListener('click',e=>{if(e.target===panel)panel.classList.remove('open')});
   document.addEventListener('keydown',e=>{if(e.key==='Escape')panel.classList.remove('open')});
-  applyOrientation();applyLanguage();if(!window.__mwLanguageObserver){window.__mwLanguageObserver=new MutationObserver(()=>{if(prefs.language==='en')translateDocument()});window.__mwLanguageObserver.observe(document.body,{childList:true,subtree:true,characterData:true});}if(prefs.followHeading)enableHeading();if(prefs.view==='3d')open3DPreview();
+  applyOrientation();applyLanguage();if(!window.__mwLanguageObserver){window.__mwLanguageObserver=new MutationObserver(()=>translateDocument());window.__mwLanguageObserver.observe(document.body,{childList:true,subtree:true,characterData:true});}document.addEventListener('click',e=>{if(e.target?.closest?.('#langBtn,#lang')){prefs.language=prefs.language==='ar'?'en':'ar';save();applyLanguage()}},true);if(prefs.followHeading)enableHeading();if(prefs.view==='3d')open3DPreview();
  }
  const translations={
  'مشواري - واجهة الراكب':'Meshwari - Passenger','مشواري - السائق':'Meshwari - Driver','إدارة مشواري':'Meshwari Admin','مشواري':'Meshwari','تهيئة التطبيق':'Initializing app…',
@@ -137,8 +137,9 @@
  'تحديث':'Refresh','بحث':'Search','التالي':'Next','رجوع':'Back','إلغاء':'Cancel','تأكيد':'Confirm','إرسال':'Send',
  'الدعم والمساعدة':'Help & Support','الإعدادات':'Settings','حسابي':'My Account','رحلاتي':'My Trips','الرئيسية':'Home','محفظتي':'Wallet'
  });
+ const originalText=new WeakMap(),originalAttrs=new WeakMap();
  function translateText(value,toEnglish){
-  const raw=value,trimmed=raw.trim();if(!trimmed)return raw;
+  const raw=String(value??''),trimmed=raw.trim();if(!trimmed)return raw;
   let result=trimmed;
   if(toEnglish){
    if(translations[trimmed])result=translations[trimmed];
@@ -151,15 +152,27 @@
  function translateDocument(){
   const en=prefs.language==='en';
   const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
-  let node;while((node=walker.nextNode())){if(node.parentElement?.closest('script,style,textarea,[contenteditable="true"]'))continue;node.nodeValue=translateText(node.nodeValue,en)}
-  document.querySelectorAll('input[placeholder],textarea[placeholder],button[aria-label],button[title],[aria-label]').forEach(el=>['placeholder','aria-label','title'].forEach(a=>{if(el.hasAttribute(a))el.setAttribute(a,translateText(el.getAttribute(a),en))}));
+  let node;while((node=walker.nextNode())){
+   if(node.parentElement?.closest('script,style,textarea,[contenteditable="true"],#mwMapSettingsPanel'))continue;
+   if(!originalText.has(node))originalText.set(node,node.nodeValue);
+   const original=originalText.get(node),next=translateText(original,en);
+   if(node.nodeValue!==next)node.nodeValue=next;
+  }
+  document.querySelectorAll('input[placeholder],textarea[placeholder],button[aria-label],button[title],[aria-label]').forEach(el=>{
+   let saved=originalAttrs.get(el);if(!saved){saved={};originalAttrs.set(el,saved)}
+   ['placeholder','aria-label','title'].forEach(a=>{if(el.hasAttribute(a)){if(!(a in saved))saved[a]=el.getAttribute(a);const next=translateText(saved[a],en);if(el.getAttribute(a)!==next)el.setAttribute(a,next)}})
+  });
  }
  function applyLanguage(){
   document.documentElement.lang=prefs.language;
   document.documentElement.dir=prefs.language==='ar'?'rtl':'ltr';
   document.documentElement.dataset.language=prefs.language;
+  try{localStorage.setItem('mw_map_preferences_v1',JSON.stringify(prefs));localStorage.setItem('mw_lang',prefs.language);localStorage.setItem('mw_admin_lang',prefs.language)}catch(_){}
   if(document.body)translateDocument();
-  document.title=translateText(document.title,prefs.language==='en');
+  const titleOriginal=document.documentElement.dataset.mwOriginalTitle||document.title;
+  document.documentElement.dataset.mwOriginalTitle=titleOriginal;
+  document.title=translateText(titleOriginal,prefs.language==='en');
+  window.dispatchEvent(new CustomEvent('meshwari:language-changed',{detail:{language:prefs.language}}));
  }
  function loadMapLibre(){if(window.maplibregl)return Promise.resolve();if(window.__mwMapLibrePromise)return window.__mwMapLibrePromise;window.__mwMapLibrePromise=new Promise((resolve,reject)=>{const css=document.createElement('link');css.rel='stylesheet';css.href='https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.css';document.head.appendChild(css);const script=document.createElement('script');script.src='https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.js';script.onload=resolve;script.onerror=()=>reject(new Error('تعذر تحميل محرك الخريطة ثلاثية الأبعاد'));document.head.appendChild(script)});return window.__mwMapLibrePromise;}
  function close3DPreview(){if(previewMap){previewMap.remove();previewMap=null}document.getElementById('mwMap3DOverlay')?.remove()}
