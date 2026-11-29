@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const PgRateLimitStore = require('../lib/pg-rate-limit-store');
 
 function makePool(handler) {
@@ -27,7 +28,7 @@ test('increments are persisted using one atomic upsert and a namespaced key', as
   assert.equal(result.resetTime.toISOString(), '2026-11-29T10:00:00.000Z');
   assert.match(pool.calls[0].sql, /ON CONFLICT \(key\) DO UPDATE/);
   assert.match(pool.calls[0].sql, /reset_at <= NOW\(\)/);
-  assert.deepEqual(pool.calls[0].values, ['auth-attempt:ip:127.0.0.1', 900000]);
+  assert.deepEqual(pool.calls[0].values, [`auth-attempt:${crypto.createHash('sha256').update('ip:127.0.0.1').digest('hex')}`, 900000]);
 });
 
 test('decrement and reset target only the namespaced key', async () => {
@@ -39,8 +40,8 @@ test('decrement and reset target only the namespaced key', async () => {
   assert.match(pool.calls[0].sql, /GREATEST\(0, hits - 1\)/);
   assert.match(pool.calls[1].sql, /DELETE FROM public\.mesh_rate_limit_counters/);
   assert.deepEqual(pool.calls.map(x => x.values), [
-    ['registration:client-key'],
-    ['registration:client-key']
+    [`registration:${crypto.createHash('sha256').update('client-key').digest('hex')}`],
+    [`registration:${crypto.createHash('sha256').update('client-key').digest('hex')}`]
   ]);
 });
 
