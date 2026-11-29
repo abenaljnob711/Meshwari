@@ -1826,6 +1826,116 @@ app.get('/api/driver/wallet/transactions', auth, role('driver'), asyncHandler(as
   res.json({transactions:result.rows});
 }));
 
+/* Wallet cash top-up and withdrawal requests; actual movement happens only after admin review. */
+app.post('/api/wallet/funding-requests',auth,asyncHandler(async(req,res)=>{
+  if(!['passenger','driver'].includes(req.user.role))return res.status(403).json({error:'غير مسموح'});
+  const requestType=clean(req.body?.requestType,20);
+  const amountRaw=String(req.body?.amount??'').trim();
+  const currency=clean(req.body?.currencyCode,3).toUpperCase();
+  const note=clean(req.body?.note,300);
+  if(!/^\d+(?:\.\d{1,2})?$/.test(amountRaw)||Number(amountRaw)<=0||!Number.isFinite(Number(amountRaw))||
+     !/^[A-Z]{3}$/.test(currency))return res.status(400).json({error:'المبلغ أو العملة غير صحيحين'});
+  if((req.user.role==='passenger'&&requestType!=='cash_topup')||
+     (req.user.role==='driver'&&requestType!=='driver_withdrawal'))
+    return res.status(400).json({error:'نوع الطلب غير متاح لهذا الحساب'});
+  const reference='wallet-request:'+crypto.randomUUID();
+  const result=await pool.query(
+    `INSERT INTO mesh_wallet_funding_requests
+     (account_id,account_role,request_type,amount,currency_code,reference_key,requester_note)
+     VALUES($1,$2,$3,$4,$5,$6,$7)
+     RETURNING id,request_type,amount,currency_code,status,reference_key,created_at`,
+    [req.user.sub,req.user.role,requestType,amountRaw,currency,reference,note||null]
+  );
+  res.status(201).json({ok:true,request:result.rows[0]});
+}));
+
+app.get('/api/wallet/funding-requests',auth,asyncHandler(async(req,res)=>{
+  if(!['passenger','driver'].includes(req.user.role))return res.status(403).json({error:'غير مسموح'});
+  const result=await pool.query(
+    `SELECT id,request_type,amount,currency_code,status,reference_key,requester_note,reviewer_note,created_at,reviewed_at
+     FROM mesh_wallet_funding_requests WHERE account_id=$1
+     ORDER BY created_at DESC LIMIT 100`,[req.user.sub]
+  );
+  res.set('Cache-Control','no-store');
+  res.json({requests:result.rows});
+}));
+
+app.get('/api/admin/wallet-funding-requests',auth,role('admin'),asyncHandler(async(req,res)=>{
+  const status=clean(req.query.status,12);
+  if(status&&!['pending','approved','rejected'].includes(status))return res.status(400).json({error:'حالة الطلب غير صحيحة'});
+  const result=await pool.query(
+    `SELECT r.*,a.full_name,a.phone FROM mesh_wallet_funding_requests r
+     JOIN mesh_accounts a ON a.id=r.account_id
+     WHERE ($1='' OR r.status=$1)
+     ORDER BY CASE WHEN r.status='pending' THEN 0 ELSE 1 END,r.created_at ASC LIMIT 300`,
+    [status]
+  );
+  res.set('Cache-Control','no-store');
+  res.json({requests:result.rows});
+}));
+
+app.patch('/api/admin/wallet-funding-requests/:id',auth,role('admin'),asyncHandler(async(req,res)=>{
+  const id=Number(req.params.id),decision=clean(req.body?.decision,12);
+  const reviewerNote=clean(req.body?.reviewerNote,300);
+  if(!Number.isSafeInteger(id)||!['approve','reject'].includes(decision))
+    return res.status(400).json({error:'بيانات المراجعة غير صحيحة'});
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const locked=await client.query('SELECT * FROM mesh_wallet_funding_requests WHERE id=$1 FOR UPDATE',[id]);
+    if(!locked.rowCount){await client.query('ROLLBACK');return res.status(404).json({error:'الطلب غير موجود'});}
+    const request=locked.rows[0];
+    if(request.status!=='pending'){await client.query('ROLLBACK');return res.status(409).json({error:'تمت معالجة هذا الطلب مسبقاً'});}
+    if(decision==='approve'){
+      if(request.request_type==='cash_topup'&&request.account_role==='passenger'){
+        const wallet=await client.query(
+          `UPDATE mesh_passenger_wallet_accounts SET balance=balance+$1,updated_at=NOW()
+           WHERE passenger_id=$2 AND currency_code=$3 RETURNING balance`,
+          [request.amount,request.account_id,request.currency_code]
+        );
+        if(!wallet.rowCount)throw new Error('محفظة الراكب بالعملة المطلوبة غير موجودة');
+        await client.query(
+          `INSERT INTO mesh_passenger_wallet_transactions
+           (passenger_id,amount,balance_after,transaction_type,currency_code,description,reference_key,created_by)
+           VALUES($1,$2,$3,'top_up',$4,$5,$6,$7)`,
+          [request.account_id,request.amount,wallet.rows[0].balance,request.currency_code,
+           'شحن نقدي معتمد - طلب '+request.id,request.reference_key,adminActorId(req)]
+        );
+      }else if(request.request_type==='driver_withdrawal'&&request.account_role==='driver'){
+        const wallet=await client.query(
+          `UPDATE mesh_driver_wallet_accounts
+           SET balance=balance-$1,withdrawable_balance=withdrawable_balance-$1,updated_at=NOW()
+           WHERE driver_id=$2 AND currency_code=$3 AND withdrawable_balance >= $1
+           RETURNING balance`,
+          [request.amount,request.account_id,request.currency_code]
+        );
+        if(!wallet.rowCount)throw new Error('الرصيد القابل للسحب غير كافٍ');
+        await client.query(
+          `INSERT INTO mesh_driver_wallet_transactions
+           (driver_id,amount,balance_after,transaction_type,currency_code,description,reference_key,created_by)
+           VALUES($1,$2,$3,'withdrawal',$4,$5,$6,$7)`,
+          [request.account_id,'-'+request.amount,wallet.rows[0].balance,request.currency_code,
+           'صرف سحب معتمد - طلب '+request.id,request.reference_key,adminActorId(req)]
+        );
+      }else throw new Error('نوع طلب مالي غير متوافق مع نوع الحساب');
+    }
+    const updated=await client.query(
+      `UPDATE mesh_wallet_funding_requests
+       SET status=$1,reviewer_note=$2,reviewed_by=$3,reviewed_at=NOW()
+       WHERE id=$4 RETURNING id,status,request_type,amount,currency_code,reviewed_at`,
+      [decision==='approve'?'approved':'rejected',reviewerNote||null,adminActorId(req),id]
+    );
+    await client.query(
+      `INSERT INTO mesh_audit_logs(actor_id,action,target_id,details)
+       VALUES($1,'wallet_funding_request_reviewed',$2,$3::jsonb)`,
+      [adminActorId(req),request.account_id,JSON.stringify({requestId:id,decision,requestType:request.request_type,amount:request.amount,currency:request.currency_code})]
+    );
+    await client.query('COMMIT');
+    res.json({ok:true,request:updated.rows[0]});
+  }catch(error){await client.query('ROLLBACK');if(error.message==='الرصيد القابل للسحب غير كافٍ'||error.message.includes('غير موجودة'))return res.status(409).json({error:error.message});throw error;}
+  finally{client.release();}
+}));
+
 app.get('/api/admin/financial-wallets', auth, role('admin'), asyncHandler(async(req,res)=>{
   try{
     const result=await pool.query(
