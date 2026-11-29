@@ -10,6 +10,7 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const { Pool } = require('pg');
 const rateLimit = require('express-rate-limit');
+const PgRateLimitStore = require('./lib/pg-rate-limit-store');
 const path = require('path');
 const identityStorage = require('./lib/identity-storage');
 
@@ -65,22 +66,26 @@ const apiLimiter = rateLimit({
 const adminLoginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, limit: 5,
   standardHeaders: true, legacyHeaders: false,
+  store: new PgRateLimitStore(pool, 'admin-login'),
   message: { error: 'محاولات كثيرة. حاول بعد 15 دقيقة' }
 });
 const authAttemptLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, limit: 10,
   standardHeaders: true, legacyHeaders: false,
+  store: new PgRateLimitStore(pool, 'auth-attempt'),
   message: { error: 'محاولات كثيرة. انتظر 15 دقيقة ثم حاول مجدداً' }
 });
 const registrationLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, limit: 5,
   standardHeaders: true, legacyHeaders: false,
+  store: new PgRateLimitStore(pool, 'registration'),
   message: { error: 'تم تجاوز عدد طلبات التسجيل. حاول لاحقاً' }
 });
 const usedAdminUnlockChallenges = new Map();
 const adminRecoveryLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, limit: 5,
   standardHeaders: true, legacyHeaders: false,
+  store: new PgRateLimitStore(pool, 'admin-recovery'),
   message: { error: 'محاولات كثيرة. حاول لاحقاً' }
 });
 
@@ -256,6 +261,12 @@ async function processR2DeletionQueue(limit = 20) {
 }
 async function initDb() {
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS mesh_rate_limit_counters (
+      key TEXT PRIMARY KEY,
+      hits INTEGER NOT NULL DEFAULT 0 CHECK (hits >= 0),
+      reset_at TIMESTAMPTZ NOT NULL
+    );
+    ALTER TABLE mesh_rate_limit_counters ENABLE ROW LEVEL SECURITY;
     CREATE TABLE IF NOT EXISTS mesh_accounts (
       id BIGSERIAL PRIMARY KEY,
       national_id VARCHAR(30) UNIQUE NOT NULL,
@@ -2303,6 +2314,11 @@ app.use((err, req, res, next) => {
 (async () => {
   try {
     await initDb();
+    const rateLimitCleanup = setInterval(() => {
+      pool.query("DELETE FROM mesh_rate_limit_counters WHERE reset_at < NOW() - INTERVAL '24 hours'")
+        .catch(error => console.error('Rate-limit counter cleanup failed:', error.message));
+    }, 60 * 60 * 1000);
+    rateLimitCleanup.unref();
     const r2Cleanup = setInterval(() => {
       processR2DeletionQueue(20).catch(error => console.error('R2 deletion queue worker failed:', error.message));
     }, 60 * 1000);
