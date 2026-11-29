@@ -170,7 +170,7 @@ async function auth(req, res, next) {
 }
 
 const adminPermissionForRequest = req => {
-  const path = req.path || '';
+  const path = (req.path || '').replace(/^\/api(?=\/)/, '');
   const method = String(req.method || 'GET').toUpperCase();
   if (path === '/admin/whatsapp/settings') return 'manage_whatsapp_settings';
   if (path === '/admin/whatsapp/test') return 'manage_whatsapp_settings';
