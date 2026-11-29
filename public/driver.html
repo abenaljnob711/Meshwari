@@ -678,21 +678,57 @@ function showScreen(name) {
   clearError();
 }
 
-function showInfo(type) {
+async function showInfo(type) {
+  if(type==='wallet'){await renderDriverWallet();return;}
   const info = {
-    wallet:['wallet', 'walletText'],
     documents:['documents', 'documentsText'],
     support:['support', 'supportText'],
     sale:['saleInstructions', 'saleText']
   };
-
   const item = info[type];
   if (!item) return;
-
   document.getElementById('infoTitle').textContent = t(item[0]);
   document.getElementById('infoText').textContent = t(item[1]);
   showScreen('info');
 }
+
+async function renderDriverWallet(){
+  const title=document.getElementById('infoTitle'),box=document.getElementById('infoText');
+  title.textContent=t('wallet');
+  box.textContent=currentLanguage==='ar'?'جارٍ تحميل المحفظة...':'Loading wallet...';
+  showScreen('info');
+  try{
+    const [walletData,txData,requestData]=await Promise.all([
+      apiRequest('/driver/wallet'),
+      apiRequest('/driver/wallet/transactions?limit=30'),
+      apiRequest('/wallet/funding-requests')
+    ]);
+    const wallets=walletData.wallets||[],tx=txData.transactions||[],requests=requestData.requests||[];
+    box.innerHTML='<div>'+ (currentLanguage==='ar'?'أرصدة المحفظة حسب العملة':'Wallet balances by currency')+'</div>'+
+      (wallets.length?wallets.map(w=>'<article class="card"><b>'+escapeHtmlDriver(w.balance)+' '+escapeHtmlDriver(w.currency_code)+'</b><p class="muted">'+(currentLanguage==='ar'?'المتاح للسحب':'Withdrawable')+': '+escapeHtmlDriver(w.withdrawable_balance)+'</p></article>').join(''):'<p>'+ (currentLanguage==='ar'?'لا توجد محافظ بعد':'No wallets yet')+'</p>')+
+      '<div class="card"><b>'+(currentLanguage==='ar'?'طلب سحب':'Withdrawal request')+'</b><p class="muted">'+(currentLanguage==='ar'?'تُراجع الإدارة الطلب وتؤكد الصرف الفعلي قبل الخصم.':'Administration reviews and confirms actual payout before debiting.')+'</p>'+
+      '<label>'+(currentLanguage==='ar'?'المبلغ':'Amount')+'<input id="driverWithdrawAmount" type="number" min="0.01" step="0.01" inputmode="decimal"></label>'+
+      '<label>'+(currentLanguage==='ar'?'العملة':'Currency')+'<select id="driverWithdrawCurrency">'+wallets.map(w=>'<option value="'+escapeHtmlDriver(w.currency_code)+'">'+escapeHtmlDriver(w.currency_code)+'</option>').join('')+'</select></label>'+
+      '<label>'+(currentLanguage==='ar'?'ملاحظة (اختياري)':'Note (optional)')+'<input id="driverWithdrawNote" maxlength="300"></label>'+
+      '<button class="primary-btn" onclick="submitDriverWithdrawal()">'+(currentLanguage==='ar'?'إرسال طلب السحب':'Submit withdrawal request')+'</button><p id="driverWalletMsg" class="muted"></p></div>'+
+      '<div class="card"><b>'+(currentLanguage==='ar'?'طلبات السحب':'Withdrawal requests')+'</b>'+
+      (requests.length?requests.map(r=>'<p class="border-b py-2">'+escapeHtmlDriver(r.amount)+' '+escapeHtmlDriver(r.currency_code)+' · '+escapeHtmlDriver(r.status)+'</p>').join(''):'<p class="muted">'+(currentLanguage==='ar'?'لا توجد طلبات':'No requests')+'</p>')+'</div>'+
+      '<div class="card"><b>'+(currentLanguage==='ar'?'سجل الحركات':'Transaction history')+'</b>'+
+      (tx.length?tx.map(x=>'<p class="border-b py-2">'+escapeHtmlDriver(x.amount)+' '+escapeHtmlDriver(x.currency_code)+' · '+escapeHtmlDriver(x.description)+'</p>').join(''):'<p class="muted">'+(currentLanguage==='ar'?'لا توجد حركات بعد':'No transactions yet')+'</p>')+'</div>';
+  }catch(error){box.textContent=error.message;}
+}
+
+window.submitDriverWithdrawal=async function(){
+  const msg=document.getElementById('driverWalletMsg');
+  const amount=Number(document.getElementById('driverWithdrawAmount')?.value);
+  const currencyCode=document.getElementById('driverWithdrawCurrency')?.value;
+  const note=document.getElementById('driverWithdrawNote')?.value||'';
+  if(!Number.isFinite(amount)||amount<=0||!currencyCode){msg.textContent=currentLanguage==='ar'?'أدخل مبلغاً صحيحاً.':'Enter a valid amount.';return;}
+  try{
+    await apiRequest('/wallet/funding-requests',{method:'POST',body:{requestType:'driver_withdrawal',amount:String(amount),currencyCode,note}});
+    await renderDriverWallet();
+  }catch(error){msg.textContent=error.message;}
+};
 
 function getAccountStatus(status) {
   const values = {
