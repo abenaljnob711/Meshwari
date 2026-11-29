@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Client } = require('pg');
 const { recordCashTripCommission } = require('../lib/record-cash-trip-commission');
+const { recordTripPayment } = require('../lib/record-trip-payment');
 
 test('PostgreSQL migration, atomic settlement, rollback and concurrent idempotency', {
   skip: !process.env.TEST_DATABASE_URL && 'TEST_DATABASE_URL is not configured'
@@ -45,7 +46,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     await admin.query('INSERT INTO mesh_driver_profiles(account_id) VALUES (9)');
     await admin.query(`
       INSERT INTO mesh_trips(id,driver_id,fare_amount,status)
-      VALUES (71,9,100.00,'completed'),(72,9,100.00,'completed'),(73,9,100.00,'completed')
+      VALUES (71,9,100.00,'completed'),(72,9,100.00,'completed'),(73,9,100.00,'completed'),(74,9,100.00,'completed')
     `);
 
     const trip = id => ({
@@ -65,6 +66,26 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_trip_financial_ledger WHERE trip_id=71`);
     assert.equal(result.rows[0].n, 1);
 
+    // Cash collection settles the previously recorded commission debt exactly once.
+    await recordTripPayment(a, trip(71));
+    result = await admin.query(
+      `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
+    );
+    assert.equal(result.rows[0].balance, '0.00');
+    result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_trip_financial_ledger WHERE trip_id=71`);
+    assert.equal(result.rows[0].n, 2);
+
+    // Electronic collection records fare, commission and driver payout atomically.
+    const electronicTrip = { ...trip(74), payment_method:'electronic' };
+    await recordTripPayment(a, electronicTrip);
+    result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_trip_financial_ledger WHERE trip_id=74`);
+    assert.equal(result.rows[0].n, 3);
+    result = await admin.query(
+      `SELECT balance,withdrawable_balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
+    );
+    assert.equal(result.rows[0].balance, '90.00');
+    assert.equal(result.rows[0].withdrawable_balance, '90.00');
+
     // A failed outer transaction must undo ledger, wallet and transaction writes together.
     await a.query('BEGIN');
     await recordCashTripCommission(a, trip(72));
@@ -74,7 +95,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     result = await admin.query(
       `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
-    assert.equal(result.rows[0].balance, '-10.00');
+    assert.equal(result.rows[0].balance, '90.00');
 
     // Two transactions racing to settle one trip must create one debit only.
     b = await connect();
@@ -91,7 +112,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     result = await admin.query(
       `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
-    assert.equal(result.rows[0].balance, '-20.00');
+    assert.equal(result.rows[0].balance, '80.00');
     result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_driver_wallet_transactions WHERE driver_id=9`);
     assert.equal(result.rows[0].n, 2);
   } finally {
