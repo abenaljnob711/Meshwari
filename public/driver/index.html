@@ -336,6 +336,7 @@ async function refreshPassengerRoadRoute(){
   const mapPrefs=window.MeshwariMapSettings?.get()||{language:'ar'};
   const distanceLabel=window.MeshwariMapSettings?.formatDistance(route.distance)||((route.distance/1000).toFixed(1)+' كم');
   if(metrics)metrics.textContent=(mapPrefs.language==='en'?'Approx. road distance: ':'مسافة الطريق التقريبية: ')+distanceLabel+(mapPrefs.language==='en'?' · Driving time: ':' · الوقت بالسيارة: ')+(minutes<60?minutes+(mapPrefs.language==='en'?' min':' دقيقة'):Math.floor(minutes/60)+(mapPrefs.language==='en'?' h ':' ساعة و')+(minutes%60)+(mapPrefs.language==='en'?' min':' دقيقة'))+' · OSRM';
+  window.MeshwariMapSettings?.speak(mapPrefs.language==='en'?'Route calculated. Distance '+distanceLabel+'. Estimated driving time '+minutes+' minutes.':'تم حساب المسار. المسافة '+distanceLabel+'. الوقت التقريبي '+minutes+' دقيقة.');
  }catch(error){
   passengerRouteSignature='';
   if(metrics)metrics.textContent='تعذر حساب مسار الطرق حالياً. يمكنك متابعة تحديد الوجهة؛ سيبقى موقعك والوجهة محفوظين.';
