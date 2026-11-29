@@ -13,6 +13,25 @@ permissions:
   contents: read
 
 jobs:
+  server-validation:
+    name: Validate Node API and rate-limit store
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install server dependencies
+        run: npm install --no-audit --no-fund
+      - name: Syntax checks
+        run: |
+          node --check server.js
+          node --check lib/pg-rate-limit-store.js
+      - name: Run server tests
+        run: npm test
+
   build:
     name: Build Passenger, Driver and Admin APKs
     runs-on: ubuntu-latest
