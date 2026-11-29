@@ -76,6 +76,13 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     assert.equal(result.rows[0].balance, '0.00');
     result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_trip_financial_ledger WHERE trip_id=71`);
     assert.equal(result.rows[0].n, 2);
+    await a.query('BEGIN');
+    await recordTripPayment(a, trip(71));
+    await a.query('COMMIT');
+    result = await admin.query(
+      `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
+    );
+    assert.equal(result.rows[0].balance, '0.00');
 
     // Electronic collection records fare, commission and driver payout atomically.
     const electronicTrip = { ...trip(74), payment_method:'electronic' };
@@ -118,7 +125,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     );
     assert.equal(result.rows[0].balance, '80.00');
     result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_driver_wallet_transactions WHERE driver_id=9`);
-    assert.equal(result.rows[0].n, 2);
+    assert.equal(result.rows[0].n, 4);
   } finally {
     if (a) await a.end();
     if (b) await b.end();
