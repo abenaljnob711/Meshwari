@@ -176,7 +176,7 @@ const adminPermissionForRequest = req => {
   const method = String(req.method || 'GET').toUpperCase();
   if (path === '/admin/whatsapp/settings') return 'manage_whatsapp_settings';
   if (path === '/admin/whatsapp/test') return 'manage_whatsapp_settings';
-  if (path === '/admin/financial-settings' || path.startsWith('/admin/financial-wallets')) return 'manage_finance';
+  if (path === '/admin/financial-settings' || path.startsWith('/admin/financial-wallets') || path.startsWith('/admin/wallet-funding-requests')) return 'manage_finance';
   if (path === '/driver/wallet') return 'manage_finance';
   if (path === '/admin/accounts' && method === 'GET') return 'issue_otp';
   if (path === '/admin/otp-eligible-accounts') return 'issue_otp';
@@ -1838,6 +1838,14 @@ app.post('/api/wallet/funding-requests',auth,asyncHandler(async(req,res)=>{
   if((req.user.role==='passenger'&&requestType!=='cash_topup')||
      (req.user.role==='driver'&&requestType!=='driver_withdrawal'))
     return res.status(400).json({error:'نوع الطلب غير متاح لهذا الحساب'});
+  if(Number(amountRaw)>9999999999.99)return res.status(400).json({error:'المبلغ يتجاوز الحد المسموح'});
+  const walletTable=req.user.role==='passenger'?'mesh_passenger_wallet_accounts':'mesh_driver_wallet_accounts';
+  const ownerColumn=req.user.role==='passenger'?'passenger_id':'driver_id';
+  const walletExists=await pool.query(
+    `SELECT 1 FROM ${walletTable} WHERE ${ownerColumn}=$1 AND currency_code=$2`,
+    [req.user.sub,currency]
+  );
+  if(!walletExists.rowCount)return res.status(400).json({error:'لا توجد محفظة بهذه العملة'});
   const reference='wallet-request:'+crypto.randomUUID();
   const result=await pool.query(
     `INSERT INTO mesh_wallet_funding_requests
@@ -1888,6 +1896,7 @@ app.patch('/api/admin/wallet-funding-requests/:id',auth,role('admin'),asyncHandl
     if(request.status!=='pending'){await client.query('ROLLBACK');return res.status(409).json({error:'تمت معالجة هذا الطلب مسبقاً'});}
     if(decision==='approve'){
       if(request.request_type==='cash_topup'&&request.account_role==='passenger'){
+        if(req.body?.collectionConfirmed!==true)throw new Error('أكد استلام مبلغ الشحن نقداً قبل الاعتماد');
         const wallet=await client.query(
           `UPDATE mesh_passenger_wallet_accounts SET balance=balance+$1,updated_at=NOW()
            WHERE passenger_id=$2 AND currency_code=$3 RETURNING balance`,
@@ -1902,6 +1911,7 @@ app.patch('/api/admin/wallet-funding-requests/:id',auth,role('admin'),asyncHandl
            'شحن نقدي معتمد - طلب '+request.id,request.reference_key,adminActorId(req)]
         );
       }else if(request.request_type==='driver_withdrawal'&&request.account_role==='driver'){
+        if(req.body?.payoutConfirmed!==true)throw new Error('أكد صرف المبلغ للسائق قبل اعتماد السحب');
         const wallet=await client.query(
           `UPDATE mesh_driver_wallet_accounts
            SET balance=balance-$1,withdrawable_balance=withdrawable_balance-$1,updated_at=NOW()
