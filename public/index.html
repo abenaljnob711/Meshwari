@@ -1002,9 +1002,45 @@ window.renderTripsScreen=async function(){
   app.querySelectorAll('[data-cancel-trip]').forEach(b=>b.onclick=async()=>{if(!confirm('هل تريد إلغاء طلب الرحلة؟'))return;try{await api('/trips/'+Number(b.dataset.cancelTrip)+'/status',{status:'cancelled'},'PATCH');await window.renderTripsScreen()}catch(e){alert(e.message)}});
  }catch(e){app.innerHTML='<div class="account-page-heading">رحلاتي</div><p class="notice">'+escapeHtml(e.message)+'</p>'}
 };
-window.renderWalletScreen=function(){
+window.renderWalletScreen=async function(){
  const debt=Number(account?.customer_debt||0);
- app.innerHTML='<div class="account-page-heading">محفظتي</div><section class="mw-card"><p class="muted small">المستحقات المسجلة على حسابك</p><p style="font-size:28px;font-weight:900;color:#059669;margin:8px 0">'+debt.toLocaleString('ar')+' ريال</p><p class="small muted">لا يعرض النظام حالياً رصيداً مالياً للراكب من واجهة الخادم؛ هذه قيمة المستحقات فقط وليست رصيد محفظة.</p></section>';
+ app.innerHTML='<div class="account-page-heading">'+(lang==='ar'?'محفظتي':'My Wallet')+'</div><section class="mw-card"><p class="muted small">'+(lang==='ar'?'جارٍ تحميل المحافظ':'Loading wallets')+'</p></section>';
+ try{
+  const [walletData,txData,requestData]=await Promise.all([
+   api('/passenger/wallet',undefined,'GET'),
+   api('/passenger/wallet/transactions?limit=30',undefined,'GET'),
+   api('/wallet/funding-requests',undefined,'GET')
+  ]);
+  const wallets=walletData.wallets||[],tx=txData.transactions||[],requests=requestData.requests||[];
+  const options=wallets.map(w=>'<option value="'+escapeHtml(w.currency_code)+'">'+escapeHtml(w.currency_code)+'</option>').join('');
+  app.innerHTML='<div class="account-page-heading">'+(lang==='ar'?'محفظتي':'My Wallet')+'</div>'+
+   '<section class="mw-card"><p class="muted small">'+(lang==='ar'?'أرصدة المحفظة حسب العملة':'Wallet balances by currency')+'</p>'+
+   (wallets.length?wallets.map(w=>'<article class="border-b py-2"><b>'+escapeHtml(w.balance)+' '+escapeHtml(w.currency_code)+'</b></article>').join(''):'<p class="muted">'+(lang==='ar'?'لا توجد محافظ بعد':'No wallets yet')+'</p>')+
+   '<p class="muted small mt-3">'+(lang==='ar'?'المستحقات القديمة':'Legacy amount due')+': '+debt.toLocaleString(lang==='ar'?'ar':'en')+' '+(lang==='ar'?'ريال':'YER')+'</p></section>'+
+   '<section class="mw-card mt-3"><b>'+(lang==='ar'?'طلب شحن نقدي':'Request cash top-up')+'</b>'+
+   '<p class="muted small">'+(lang==='ar'?'قدّم طلباً، وستضيف الإدارة المبلغ بعد استلام النقد فعلياً.':'Submit a request; administration credits it only after physically receiving cash.')+'</p>'+
+   '<label>' +(lang==='ar'?'المبلغ':'Amount')+'<input id="passengerTopupAmount" type="number" min="0.01" step="0.01" inputmode="decimal"></label>'+
+   '<label>'+(lang==='ar'?'العملة':'Currency')+'<select id="passengerTopupCurrency">'+options+'</select></label>'+
+   '<label>'+(lang==='ar'?'ملاحظة (اختياري)':'Note (optional)')+'<input id="passengerTopupNote" maxlength="300"></label>'+
+   '<button class="primary w-full mt-2" onclick="submitPassengerTopup()">'+(lang==='ar'?'إرسال طلب الشحن':'Submit top-up request')+'</button><p id="passengerWalletMsg" class="small mt-2" aria-live="polite"></p></section>'+
+   '<section class="mw-card mt-3"><b>'+(lang==='ar'?'طلبات الشحن':'Top-up requests')+'</b>'+
+   (requests.length?requests.map(r=>'<article class="border-b py-2"><b>'+escapeHtml(r.amount)+' '+escapeHtml(r.currency_code)+'</b><p class="muted small">'+escapeHtml(r.status)+' · '+new Date(r.created_at).toLocaleString(lang==='ar'?'ar':'en')+'</p></article>').join(''):'<p class="muted small">'+(lang==='ar'?'لا توجد طلبات':'No requests')+'</p>')+
+   '</section><section class="mw-card mt-3"><b>'+(lang==='ar'?'سجل الحركات':'Transaction history')+'</b>'+
+   (tx.length?tx.map(x=>'<article class="border-b py-2"><b>'+escapeHtml(x.amount)+' '+escapeHtml(x.currency_code)+'</b><p class="muted small">'+escapeHtml(x.description)+' · '+new Date(x.created_at).toLocaleString(lang==='ar'?'ar':'en')+'</p></article>').join(''):'<p class="muted small">'+(lang==='ar'?'لا توجد حركات بعد':'No transactions yet')+'</p>')+'</section>';
+ }catch(e){
+  app.innerHTML='<div class="account-page-heading">'+(lang==='ar'?'محفظتي':'My Wallet')+'</div><p class="notice">'+escapeHtml(e.message)+'</p>';
+ }
+};
+window.submitPassengerTopup=async function(){
+ const msg=document.getElementById('passengerWalletMsg');
+ const amount=Number(document.getElementById('passengerTopupAmount')?.value);
+ const currencyCode=document.getElementById('passengerTopupCurrency')?.value;
+ const note=document.getElementById('passengerTopupNote')?.value||'';
+ if(!Number.isFinite(amount)||amount<=0||!currencyCode){msg.textContent=lang==='ar'?'أدخل مبلغاً صحيحاً.':'Enter a valid amount.';return}
+ try{
+  await api('/wallet/funding-requests',{requestType:'cash_topup',amount:String(amount),currencyCode,note},'POST');
+  await window.renderWalletScreen();
+ }catch(e){msg.textContent=e.message}
 };
 window.logout=function(){
  stopChatPolling();token='';account=null;activePretripChatId=null;window.MeshwariSession?.removeToken();document.getElementById('passengerBottomNav')?.classList.add('hidden');showAuth('login');
