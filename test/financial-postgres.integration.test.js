@@ -30,6 +30,9 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
       CREATE TABLE mesh_driver_profiles (
         account_id BIGINT PRIMARY KEY REFERENCES mesh_accounts(id)
       );
+      CREATE TABLE mesh_passenger_profiles (
+        account_id BIGINT PRIMARY KEY REFERENCES mesh_accounts(id)
+      );
       CREATE TABLE mesh_trips (
         id BIGSERIAL PRIMARY KEY,
         driver_id BIGINT,
@@ -44,6 +47,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     await admin.query(migration);
     await admin.query('INSERT INTO mesh_accounts(id) VALUES (9)');
     await admin.query('INSERT INTO mesh_driver_profiles(account_id) VALUES (9)');
+    await admin.query('INSERT INTO mesh_passenger_profiles(account_id) VALUES (9)');
     await admin.query(`
       INSERT INTO mesh_trips(id,driver_id,fare_amount,status)
       VALUES (71,9,100.00,'completed'),(72,9,100.00,'completed'),(73,9,100.00,'completed'),(74,9,100.00,'completed')
