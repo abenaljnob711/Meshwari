@@ -67,7 +67,9 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     assert.equal(result.rows[0].n, 1);
 
     // Cash collection settles the previously recorded commission debt exactly once.
+    await a.query('BEGIN');
     await recordTripPayment(a, trip(71));
+    await a.query('COMMIT');
     result = await admin.query(
       `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
@@ -77,7 +79,9 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
 
     // Electronic collection records fare, commission and driver payout atomically.
     const electronicTrip = { ...trip(74), payment_method:'electronic' };
+    await a.query('BEGIN');
     await recordTripPayment(a, electronicTrip);
+    await a.query('COMMIT');
     result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_trip_financial_ledger WHERE trip_id=74`);
     assert.equal(result.rows[0].n, 3);
     result = await admin.query(
