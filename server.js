@@ -113,8 +113,9 @@ const signToken = (sub, accountRole, tokenVersion = 0) => {
     : { sub: String(sub), role: accountRole };
 
   // Passenger and driver trust remains on this device until its local app data is cleared.
-  // Administrator sessions deliberately retain their existing four-hour expiry.
-  const options = accountRole === 'admin' ? { expiresIn: '4h' } : {};
+  // Administrator sessions are device-persistent; token_version checks allow explicit revocation.
+  // Passenger and driver tokens are also device-persistent and remain subject to account-status checks.
+  const options = {};
   return jwt.sign(payload, process.env.JWT_SECRET, options);
 };
 
