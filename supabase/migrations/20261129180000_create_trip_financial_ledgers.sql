@@ -35,12 +35,25 @@ CREATE TABLE mesh_trip_financial_ledger (
 CREATE INDEX mesh_trip_financial_ledger_trip_idx
   ON mesh_trip_financial_ledger(trip_id, created_at);
 
+-- Separate balance per currency; legacy wallet_balance remains untouched because its currency is not proven.
+CREATE TABLE mesh_driver_wallet_accounts (
+  id BIGSERIAL PRIMARY KEY,
+  driver_id BIGINT NOT NULL REFERENCES mesh_driver_profiles(account_id),
+  currency_code VARCHAR(3) NOT NULL CHECK (length(currency_code) = 3 AND currency_code = upper(currency_code)),
+  balance NUMERIC(12,2) NOT NULL DEFAULT 0,
+  withdrawable_balance NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (withdrawable_balance >= 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(driver_id, currency_code)
+);
+
 CREATE TABLE mesh_driver_wallet_transactions (
   id BIGSERIAL PRIMARY KEY,
   driver_id BIGINT NOT NULL REFERENCES mesh_driver_profiles(account_id),
   amount NUMERIC(12,2) NOT NULL CHECK (amount <> 0),
   balance_after NUMERIC(12,2) NOT NULL,
   transaction_type VARCHAR(40) NOT NULL,
+  currency_code VARCHAR(3) NOT NULL CHECK (length(currency_code) = 3 AND currency_code = upper(currency_code)),
   description TEXT NOT NULL,
   reference_key VARCHAR(160) NOT NULL UNIQUE,
   created_by VARCHAR(80) NOT NULL DEFAULT 'system',
@@ -50,6 +63,7 @@ CREATE TABLE mesh_driver_wallet_transactions (
 CREATE INDEX mesh_driver_wallet_transactions_driver_idx
   ON mesh_driver_wallet_transactions(driver_id, created_at DESC);
 
+ALTER TABLE mesh_driver_wallet_accounts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE mesh_trip_financial_ledger ENABLE ROW LEVEL SECURITY;
 ALTER TABLE mesh_driver_wallet_transactions ENABLE ROW LEVEL SECURITY;
 
