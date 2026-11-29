@@ -4,7 +4,7 @@
  const KEY='mw_map_preferences_v1';
  const defaults={orientation:'auto',view:'2d',language:'ar',voice:true,voiceLanguage:'ar-YE',distanceUnit:'km',followHeading:false,nightMode:'auto'};
  let previewMap=null,heading=0,headingHandler=null,previewMarker=null;
- const read=()=>{try{return {...defaults,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(_){return {...defaults}}};
+ const read=()=>{try{const stored=JSON.parse(localStorage.getItem(KEY)||'{}');return {...defaults,...stored,language:stored.language||localStorage.getItem('mw_lang')||localStorage.getItem('mw_admin_lang')||defaults.language}}catch(_){return {...defaults,language:localStorage.getItem('mw_lang')||localStorage.getItem('mw_admin_lang')||defaults.language}}};
  let prefs=read();
  const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(prefs));window.dispatchEvent(new CustomEvent('meshwari:map-preferences-changed',{detail:{...prefs}}))}catch(e){console.warn('Map preferences could not be saved',e)}};
  const css=`
@@ -153,7 +153,7 @@
   const en=prefs.language==='en';
   const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
   let node;while((node=walker.nextNode())){
-   if(node.parentElement?.closest('script,style,textarea,[contenteditable="true"],#mwMapSettingsPanel'))continue;
+   if(node.parentElement?.closest('script,style,textarea,[contenteditable="true"]'))continue;
    if(!originalText.has(node))originalText.set(node,node.nodeValue);
    const original=originalText.get(node),next=translateText(original,en);
    if(node.nodeValue!==next)node.nodeValue=next;
