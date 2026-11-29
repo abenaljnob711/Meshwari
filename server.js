@@ -175,7 +175,7 @@ const adminPermissionForRequest = req => {
   const method = String(req.method || 'GET').toUpperCase();
   if (path === '/admin/whatsapp/settings') return 'manage_whatsapp_settings';
   if (path === '/admin/whatsapp/test') return 'manage_whatsapp_settings';
-  if (path === '/admin/financial-settings' || path === '/admin/financial-wallets') return 'manage_finance';
+  if (path === '/admin/financial-settings' || path.startsWith('/admin/financial-wallets')) return 'manage_finance';
   if (path === '/driver/wallet') return 'manage_finance';
   if (path === '/admin/accounts' && method === 'GET') return 'issue_otp';
   if (path === '/admin/otp-eligible-accounts') return 'issue_otp';
@@ -1754,6 +1754,28 @@ app.put('/api/admin/financial-settings', auth, role('admin'), asyncHandler(async
   }finally{client.release();}
 }));
 
+app.get('/api/passenger/wallet', auth, role('passenger'), asyncHandler(async(req,res)=>{
+  const result=await pool.query(
+    `SELECT currency_code,balance,updated_at
+     FROM mesh_passenger_wallet_accounts WHERE passenger_id=$1
+     ORDER BY currency_code`,[req.user.sub]
+  );
+  res.set('Cache-Control','no-store');
+  res.json({wallets:result.rows});
+}));
+
+app.get('/api/passenger/wallet/transactions', auth, role('passenger'), asyncHandler(async(req,res)=>{
+  const limit=Math.min(100,Math.max(1,Number(req.query.limit)||50));
+  const result=await pool.query(
+    `SELECT id,amount,balance_after,transaction_type,currency_code,description,reference_key,created_at
+     FROM mesh_passenger_wallet_transactions
+     WHERE passenger_id=$1 ORDER BY created_at DESC,id DESC LIMIT $2`,
+    [req.user.sub,limit]
+  );
+  res.set('Cache-Control','no-store');
+  res.json({transactions:result.rows});
+}));
+
 app.get('/api/driver/wallet', auth, role('driver'), asyncHandler(async(req,res)=>{
   try{
     const result=await pool.query(
@@ -1783,6 +1805,26 @@ app.get('/api/admin/financial-wallets', auth, role('admin'), asyncHandler(async(
     if(error.code==='42P01')return res.status(503).json({error:'دفاتر المحافظ تنتظر تطبيق ترحيل قاعدة البيانات'});
     throw error;
   }
+}));
+
+app.get('/api/admin/financial-wallets/activity', auth, role('admin'), asyncHandler(async(req,res)=>{
+  const limit=Math.min(200,Math.max(1,Number(req.query.limit)||100));
+  const [driver,passenger,trips]=await Promise.all([
+    pool.query(`SELECT 'driver' AS account_type,t.driver_id AS account_id,a.full_name,
+      t.amount,t.balance_after,t.transaction_type,t.currency_code,t.description,t.reference_key,t.created_at
+      FROM mesh_driver_wallet_transactions t
+      JOIN mesh_accounts a ON a.id=t.driver_id
+      ORDER BY t.created_at DESC,t.id DESC LIMIT $1`,[limit]),
+    pool.query(`SELECT 'passenger' AS account_type,t.passenger_id AS account_id,a.full_name,
+      t.amount,t.balance_after,t.transaction_type,t.currency_code,t.description,t.reference_key,t.created_at
+      FROM mesh_passenger_wallet_transactions t
+      JOIN mesh_accounts a ON a.id=t.passenger_id
+      ORDER BY t.created_at DESC,t.id DESC LIMIT $1`,[limit]),
+    pool.query(`SELECT l.id,l.trip_id,l.entry_type,l.amount,l.currency_code,l.reference_key,l.metadata,l.created_at
+      FROM mesh_trip_financial_ledger l ORDER BY l.created_at DESC,l.id DESC LIMIT $1`,[limit])
+  ]);
+  res.set('Cache-Control','no-store');
+  res.json({walletTransactions:[...driver.rows,...passenger.rows].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,limit),tripLedger:trips.rows});
 }));
 
 app.get('/api/admin/approval-policies', auth, role('admin'), asyncHandler(async (req, res) => {
