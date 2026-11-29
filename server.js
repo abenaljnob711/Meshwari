@@ -1703,6 +1703,79 @@ app.get('/api/admin/otp-eligible-accounts', auth, role('admin'), asyncHandler(as
 }));
 
 /* Admin approval policies */
+/* Financial controls and currency-isolated wallet read APIs. */
+app.get('/api/admin/financial-settings', auth, role('admin'), asyncHandler(async (req,res)=>{
+  const result=await pool.query(
+    `SELECT setting_key,setting_value FROM mesh_settings
+     WHERE setting_key IN ('commission_rate','default_currency')`
+  );
+  const values=Object.fromEntries(result.rows.map(row=>[row.setting_key,row.setting_value]));
+  const rate=Number(values.commission_rate ?? 0);
+  const currency=String(values.default_currency ?? 'YER').toUpperCase();
+  res.set('Cache-Control','no-store');
+  res.json({settings:{commissionRate:Number.isFinite(rate)&&rate>=0&&rate<=100?rate:0,defaultCurrency:/^[A-Z]{3}$/.test(currency)?currency:'YER'}});
+}));
+
+app.put('/api/admin/financial-settings', auth, role('admin'), asyncHandler(async (req,res)=>{
+  const rawRate=req.body?.commissionRate;
+  const rawCurrency=req.body?.defaultCurrency;
+  const rate=Number(rawRate);
+  const currency=typeof rawCurrency==='string'?rawCurrency.trim().toUpperCase():'';
+  if(rawRate===undefined || rawRate===null || String(rawRate).trim()==='' ||
+     !Number.isFinite(rate) || rate<0 || rate>100 || Math.round(rate*100)!==rate*100 ||
+     !/^[A-Z]{3}$/.test(currency)){
+    return res.status(400).json({error:'نسبة العمولة يجب أن تكون من 0 إلى 100 بدقتين عشريتين، والعملة يجب أن تكون رمزًا من ثلاثة أحرف'});
+  }
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    await client.query(
+      `INSERT INTO mesh_settings(setting_key,setting_value,updated_at)
+       VALUES('commission_rate',$1,NOW()),('default_currency',$2,NOW())
+       ON CONFLICT(setting_key) DO UPDATE
+       SET setting_value=EXCLUDED.setting_value,updated_at=NOW()`,
+      [rate.toFixed(2),currency]
+    );
+    await client.query('COMMIT');
+    await audit(adminActorId(req),'financial_settings_updated',null,{commissionRate:rate,defaultCurrency:currency});
+    res.json({ok:true,settings:{commissionRate:rate,defaultCurrency:currency}});
+  }catch(error){
+    await client.query('ROLLBACK');
+    throw error;
+  }finally{client.release();}
+}));
+
+app.get('/api/driver/wallet', auth, role('driver'), asyncHandler(async(req,res)=>{
+  try{
+    const result=await pool.query(
+      `SELECT currency_code,balance,withdrawable_balance,updated_at
+       FROM mesh_driver_wallet_accounts WHERE driver_id=$1
+       ORDER BY currency_code`,[req.user.sub]
+    );
+    res.set('Cache-Control','no-store');
+    res.json({wallets:result.rows});
+  }catch(error){
+    if(error.code==='42P01')return res.status(503).json({error:'خدمة المحفظة تنتظر تطبيق ترحيل قاعدة البيانات'});
+    throw error;
+  }
+}));
+
+app.get('/api/admin/financial-wallets', auth, role('admin'), asyncHandler(async(req,res)=>{
+  try{
+    const result=await pool.query(
+      `SELECT w.driver_id,a.full_name,w.currency_code,w.balance,w.withdrawable_balance,w.updated_at
+       FROM mesh_driver_wallet_accounts w
+       JOIN mesh_accounts a ON a.id=w.driver_id
+       ORDER BY a.full_name,w.currency_code LIMIT 1000`
+    );
+    res.set('Cache-Control','no-store');
+    res.json({wallets:result.rows});
+  }catch(error){
+    if(error.code==='42P01')return res.status(503).json({error:'دفاتر المحافظ تنتظر تطبيق ترحيل قاعدة البيانات'});
+    throw error;
+  }
+}));
+
 app.get('/api/admin/approval-policies', auth, role('admin'), asyncHandler(async (req, res) => {
   const policies = await getApprovalPolicies();
   res.json({
