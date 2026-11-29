@@ -794,12 +794,18 @@ app.get('/api/me', auth, asyncHandler(async (req, res) => {
   res.json({ account });
 }));
 
-/* Public application settings */
+/* Public application settings: expose only values intended for every visitor. */
 app.get('/api/settings', asyncHandler(async (req, res) => {
-  const result = await pool.query('SELECT setting_key, setting_value FROM mesh_settings');
-  res.json({
-    settings: Object.fromEntries(result.rows.map(row => [row.setting_key, Number(row.setting_value)]))
-  });
+  const result = await pool.query(
+    `SELECT setting_key, setting_value FROM mesh_settings
+     WHERE setting_key IN ('base_fare', 'per_km_rate')`
+  );
+  const settings = {};
+  for (const row of result.rows) {
+    const value = Number(row.setting_value);
+    if (Number.isFinite(value) && value >= 0) settings[row.setting_key] = value;
+  }
+  res.json({ settings });
 }));
 
 /* Driver location: stored only while the driver is actively available. */
