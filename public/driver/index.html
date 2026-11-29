@@ -332,8 +332,10 @@ async function refreshPassengerRoadRoute(){
   const latlngs=route.geometry.coordinates.map(pair=>[pair[1],pair[0]]);
   passengerRouteLayer.clearLayers();
   L.polyline(latlngs,{color:'#13c8ed',weight:6,opacity:.9,lineCap:'round',lineJoin:'round'}).addTo(passengerRouteLayer);
-  const km=route.distance/1000,minutes=Math.max(1,Math.round(route.duration/60));
-  if(metrics)metrics.textContent='مسافة الطريق التقريبية: '+(km<10?km.toFixed(1):km.toFixed(0))+' كم · الوقت بالسيارة: '+(minutes<60?minutes+' دقيقة':Math.floor(minutes/60)+' ساعة و'+(minutes%60)+' دقيقة')+' · المسار عبر OSRM';
+  const minutes=Math.max(1,Math.round(route.duration/60));
+  const mapPrefs=window.MeshwariMapSettings?.get()||{language:'ar'};
+  const distanceLabel=window.MeshwariMapSettings?.formatDistance(route.distance)||((route.distance/1000).toFixed(1)+' كم');
+  if(metrics)metrics.textContent=(mapPrefs.language==='en'?'Approx. road distance: ':'مسافة الطريق التقريبية: ')+distanceLabel+(mapPrefs.language==='en'?' · Driving time: ':' · الوقت بالسيارة: ')+(minutes<60?minutes+(mapPrefs.language==='en'?' min':' دقيقة'):Math.floor(minutes/60)+(mapPrefs.language==='en'?' h ':' ساعة و')+(minutes%60)+(mapPrefs.language==='en'?' min':' دقيقة'))+' · OSRM';
  }catch(error){
   passengerRouteSignature='';
   if(metrics)metrics.textContent='تعذر حساب مسار الطرق حالياً. يمكنك متابعة تحديد الوجهة؛ سيبقى موقعك والوجهة محفوظين.';
