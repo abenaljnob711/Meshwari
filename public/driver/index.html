@@ -207,7 +207,7 @@ if(a.role==='passenger'){
 else{initDriverHomeMap();document.getElementById('duty').onclick=async()=>{try{await api('/driver/duty',{offDuty:!a.is_off_duty},'PUT');a.is_off_duty=!a.is_off_duty;if(a.is_off_duty)stopDriverLocation();renderHome()}catch(e){alert(e.message)}};document.getElementById('vehicleToggle').onclick=()=>document.getElementById('vehicleForm').classList.toggle('hidden');document.getElementById('vehicleChangeForm').onsubmit=async e=>{e.preventDefault();try{const d=await api('/driver/vehicles',{car:{type:document.getElementById('newCarType').value,model:document.getElementById('newCarModel').value,color:document.getElementById('newCarColor').value,plateNumber:document.getElementById('newPlate').value,registrationNumber:document.getElementById('newReg').value,vehicleImageUrl:document.getElementById('newVehicleUrl').value}},'POST');document.getElementById('vehicleMsg').textContent=d.message||t('vehicleSent');document.getElementById('vehicleMsg').classList.remove('hidden');e.target.reset()}catch(x){document.getElementById('vehicleMsg').textContent=x.message;document.getElementById('vehicleMsg').classList.remove('hidden')}};document.getElementById('historyToggle').onclick=async()=>{const el=document.getElementById('vehicleHistory');el.classList.toggle('hidden');if(!el.classList.contains('hidden')){try{const d=await api('/driver/vehicles',undefined,'GET');el.innerHTML=(d.vehicles||[]).map(v=>`<article class="border-b py-2 text-sm"><b>${escapeHtml(v.car_type)} ${escapeHtml(v.car_model)}</b><p>${escapeHtml(v.car_color)} · ${escapeHtml(v.plate_number)}</p><p class="muted small">${t('status')}: ${t(v.status==='approved'?'approved':v.status==='pending'?'pendingStatus':v.status==='rejected'?'rejected':'replaced')} · ${new Date(v.submitted_at).toLocaleDateString(lang==='ar'?'ar':'en')}</p>${v.review_reason?`<p class="small">${t('vehicleRejected')}: ${escapeHtml(v.review_reason)}</p>`:''}</article>`).join('')||t('noHistory')}catch(e){el.textContent=e.message}}}}
 }
 async function lookupPassengerPlace(point){
- const url='https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=ar&lat='+encodeURIComponent(point.lat)+'&lon='+encodeURIComponent(point.lng);
+ const url='https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language='+encodeURIComponent(window.MeshwariMapSettings?.get().language==='en'?'en':'ar')+'&lat='+encodeURIComponent(point.lat)+'&lon='+encodeURIComponent(point.lng);
  const response=await fetch(url,{headers:{'Accept':'application/json'}});
  if(!response.ok)throw new Error('تعذر تحديد اسم الموقع');
  const place=await response.json(),a=place.address||{};
@@ -332,8 +332,11 @@ async function refreshPassengerRoadRoute(){
   const latlngs=route.geometry.coordinates.map(pair=>[pair[1],pair[0]]);
   passengerRouteLayer.clearLayers();
   L.polyline(latlngs,{color:'#13c8ed',weight:6,opacity:.9,lineCap:'round',lineJoin:'round'}).addTo(passengerRouteLayer);
-  const km=route.distance/1000,minutes=Math.max(1,Math.round(route.duration/60));
-  if(metrics)metrics.textContent='مسافة الطريق التقريبية: '+(km<10?km.toFixed(1):km.toFixed(0))+' كم · الوقت بالسيارة: '+(minutes<60?minutes+' دقيقة':Math.floor(minutes/60)+' ساعة و'+(minutes%60)+' دقيقة')+' · المسار عبر OSRM';
+  const minutes=Math.max(1,Math.round(route.duration/60));
+  const mapPrefs=window.MeshwariMapSettings?.get()||{language:'ar'};
+  const distanceLabel=window.MeshwariMapSettings?.formatDistance(route.distance)||((route.distance/1000).toFixed(1)+' كم');
+  if(metrics)metrics.textContent=(mapPrefs.language==='en'?'Approx. road distance: ':'مسافة الطريق التقريبية: ')+distanceLabel+(mapPrefs.language==='en'?' · Driving time: ':' · الوقت بالسيارة: ')+(minutes<60?minutes+(mapPrefs.language==='en'?' min':' دقيقة'):Math.floor(minutes/60)+(mapPrefs.language==='en'?' h ':' ساعة و')+(minutes%60)+(mapPrefs.language==='en'?' min':' دقيقة'))+' · OSRM';
+  window.MeshwariMapSettings?.speak(mapPrefs.language==='en'?'Route calculated. Distance '+distanceLabel+'. Estimated driving time '+minutes+' minutes.':'تم حساب المسار. المسافة '+distanceLabel+'. الوقت التقريبي '+minutes+' دقيقة.');
  }catch(error){
   passengerRouteSignature='';
   if(metrics)metrics.textContent='تعذر حساب مسار الطرق حالياً. يمكنك متابعة تحديد الوجهة؛ سيبقى موقعك والوجهة محفوظين.';
@@ -619,4 +622,5 @@ window.addEventListener('beforeunload',stopDriverLocation);
 </script>
 
 <style id="meshwari-driver-header-override">.mesh-header{height:0!important;min-height:0!important;padding:0!important;border:0!important;background:transparent!important}.mesh-header-actions{top:12px!important;left:12px!important}.mesh-brand-art{display:none!important}</style>
+<script src="/js/mesh-map-settings.js" defer></script>
 </body></html>

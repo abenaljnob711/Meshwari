@@ -918,7 +918,7 @@ function renderDriverChoices(drivers){
  const box=document.getElementById('tempChatBox');if(!box)return;
  box.classList.remove('hidden');
  box.innerHTML='<div class="font-bold mb-2">السائقون المتاحون بالقرب منك</div><div class="small muted mb-2">تظهر هوية السائق باسم مستعار قبل الموافقة.</div>'+
- (drivers.length?drivers.map(d=>'<button type="button" class="account-menu-item mb-2" data-nearby-driver="'+Number(d.id)+'"><span>🚗 سائق قريب</span><span class="small">'+Number(d.distance_km||0).toFixed(1)+' كم</span></button>').join(''):'<p class="notice">لا يوجد سائق متاح حالياً. حاول مرة أخرى بعد قليل.</p>')+
+ (drivers.length?drivers.map(d=>'<button type="button" class="account-menu-item mb-2" data-nearby-driver="'+Number(d.id)+'"><span>🚗 سائق قريب</span><span class="small">'+(window.MeshwariMapSettings?.formatDistance(Number(d.distance_km||0)*1000)||Number(d.distance_km||0).toFixed(1)+' كم')+'</span></button>').join(''):'<p class="notice">لا يوجد سائق متاح حالياً. حاول مرة أخرى بعد قليل.</p>')+
  '<button type="button" class="top-mini-btn w-full" id="reloadNearbyDrivers">تحديث السائقين</button>';
  box.querySelectorAll('[data-nearby-driver]').forEach(b=>b.onclick=()=>createPretripChat(Number(b.dataset.nearbyDriver)));
  document.getElementById('reloadNearbyDrivers').onclick=findNearbyDrivers;
@@ -1042,5 +1042,6 @@ window.loadPassengerAccount=loadPassengerAccount;
 })();
 </script>
 
+<script src="/js/mesh-map-settings.js" defer></script>
 </body>
 </html>
