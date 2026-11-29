@@ -1791,6 +1791,18 @@ app.get('/api/driver/wallet', auth, role('driver'), asyncHandler(async(req,res)=
   }
 }));
 
+app.get('/api/driver/wallet/transactions', auth, role('driver'), asyncHandler(async(req,res)=>{
+  const limit=Math.min(100,Math.max(1,Number(req.query.limit)||50));
+  const result=await pool.query(
+    `SELECT id,amount,balance_after,transaction_type,currency_code,description,reference_key,created_at
+     FROM mesh_driver_wallet_transactions
+     WHERE driver_id=$1 ORDER BY created_at DESC,id DESC LIMIT $2`,
+    [req.user.sub,limit]
+  );
+  res.set('Cache-Control','no-store');
+  res.json({transactions:result.rows});
+}));
+
 app.get('/api/admin/financial-wallets', auth, role('admin'), asyncHandler(async(req,res)=>{
   try{
     const result=await pool.query(
