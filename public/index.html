@@ -32,7 +32,7 @@ button:active{filter:brightness(.92);transform:scale(.985)}
 main#app{padding:0 10px 12px;flex:1}
 
 /* Map box */
-#passengerMap{height:68dvh;min-height:440px;max-height:820px;width:100%;z-index:1}.map-box-wrap{position:relative;border-radius:0 0 22px 22px;overflow:hidden;border:0;box-shadow:0 4px 14px #0000000d;background:#e5e7eb;margin:0 -10px 12px}
+#passengerMap{height:74dvh;min-height:480px;max-height:900px;width:100%;z-index:1}.map-box-wrap{position:relative;border-radius:0 0 26px 26px;overflow:hidden;border:0;box-shadow:none;background:#e5e7eb;margin:0 -10px 12px;width:calc(100% + 20px)}
 /* map height is expanded above to give route selection more room */
 .map-city-badge{position:absolute;top:12px;right:12px;z-index:500;background:#ffffffeb;color:#111827;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:900;box-shadow:0 2px 8px #0000001a}
 .map-you-badge{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);z-index:500;background:#2563eb;color:#fff;padding:5px 14px;border-radius:999px;font-size:12px;font-weight:900;box-shadow:0 3px 10px #2563eb44;pointer-events:none}
@@ -780,7 +780,18 @@ document.addEventListener('pointerdown',function(event){
 });
 
 async function refreshMeshwariPage(button){
+ if(window.mwRefreshInProgress)return;
+ window.mwRefreshInProgress=true;
  if(button){button.disabled=true;button.setAttribute('aria-busy','true');button.textContent='…';}
+ try{
+  sessionStorage.setItem('mw_passenger_refresh_state',JSON.stringify({
+   tab:activeTab||'home',destinationText,selectedVehicle,selectedTripType,pickupText,pickupSubText
+  }));
+  if('serviceWorker' in navigator){
+   const registrations=await navigator.serviceWorker.getRegistrations();
+   await Promise.race([Promise.all(registrations.map(r=>r.update().catch(()=>null))),new Promise(resolve=>setTimeout(resolve,1200))]);
+  }
+ }catch(error){console.warn('Refresh state save/update failed',error);}
  const freshUrl=new URL(location.href);
  freshUrl.searchParams.set('_mw_refresh',String(Date.now()));
  location.replace(freshUrl.href);
@@ -965,6 +976,15 @@ window.loadPassengerAccount=loadPassengerAccount;
 
 (async()=>{
  try{
+  let refreshState=null;
+  try{refreshState=JSON.parse(sessionStorage.getItem('mw_passenger_refresh_state')||'null')}catch{}
+  if(refreshState){
+   if(typeof refreshState.destinationText==='string')destinationText=refreshState.destinationText;
+   if(typeof refreshState.selectedVehicle==='string')selectedVehicle=refreshState.selectedVehicle;
+   if(typeof refreshState.selectedTripType==='string')selectedTripType=refreshState.selectedTripType;
+   if(typeof refreshState.pickupText==='string')pickupText=refreshState.pickupText;
+   if(typeof refreshState.pickupSubText==='string')pickupSubText=refreshState.pickupSubText;
+  }
   const restoredToken=await Promise.race([
    Promise.resolve(window.MeshwariSession?.getToken()).catch(()=> ''),
    new Promise(resolve=>setTimeout(()=>resolve(localStorage.getItem('mw_token')||''),4000))
@@ -973,6 +993,8 @@ window.loadPassengerAccount=loadPassengerAccount;
   setDir();
   if(token)await loadPassengerAccount();
   else showAuth('login');
+  if(token&&account&&refreshState&&['home','trips','account'].includes(refreshState.tab)&&refreshState.tab!=='home')switchPassengerTab(refreshState.tab);
+  sessionStorage.removeItem('mw_passenger_refresh_state');
  }catch(error){
   console.error('Passenger startup failed:',error);
   showAuth('login');
