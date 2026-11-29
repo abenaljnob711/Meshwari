@@ -298,7 +298,9 @@ document.getElementById('themeBtn').onclick=()=>{
 document.getElementById('langBtn').onclick=()=>{
  lang=lang==='ar'?'en':'ar';
  localStorage.setItem('mw_lang',lang);
+ localStorage.setItem('mw_map_preferences_v1',JSON.stringify({...JSON.parse(localStorage.getItem('mw_map_preferences_v1')||'{}'),language:lang}));
  setDir();
+ if(!token||!account){showAuth('login');return;}
  switchPassengerTab(activeTab);
 };
 
