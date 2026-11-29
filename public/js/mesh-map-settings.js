@@ -167,11 +167,20 @@
  function translateText(value,toEnglish){
   const raw=String(value??''),trimmed=raw.trim();if(!trimmed)return raw;
   let result=trimmed;
+  const entries=Object.entries(translations);
   if(toEnglish){
-   if(translations[trimmed])result=translations[trimmed];
-   else {for(const [ar,en] of Object.entries(translations)){if(trimmed.startsWith(ar)&&ar.length>3){result=en+trimmed.slice(ar.length);break}}}
+   if(Object.prototype.hasOwnProperty.call(translations,trimmed))result=translations[trimmed];
+   else {
+    const match=entries.filter(([ar])=>ar.length>3&&trimmed.startsWith(ar)).sort((a,b)=>b[0].length-a[0].length)[0];
+    if(match)result=match[1]+trimmed.slice(match[0].length);
+   }
   }else{
-   for(const [ar,en] of Object.entries(translations)){if(trimmed===en){result=ar;break}if(trimmed.startsWith(en)&&en.length>3){result=ar+trimmed.slice(en.length);break}}
+   const exact=entries.find(([,en])=>trimmed===en);
+   if(exact)result=exact[0];
+   else {
+    const match=entries.filter(([,en])=>en.length>3&&trimmed.startsWith(en)).sort((a,b)=>b[1].length-a[1].length)[0];
+    if(match)result=match[0]+trimmed.slice(match[1].length);
+   }
   }
   return result===trimmed?raw:raw.replace(trimmed,result);
  }
