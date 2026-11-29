@@ -539,25 +539,37 @@ function t(key) {
 }
 
 function getToken() {
-  const keys = [
-    'token',
-    'meshwari_token',
-    'authToken',
-    'accessToken'
-  ];
+  return localStorage.getItem('mw_driver_token') ||
+    localStorage.getItem('token') ||
+    localStorage.getItem('meshwari_token') ||
+    localStorage.getItem('authToken') ||
+    localStorage.getItem('accessToken') || null;
+}
 
-  for (const key of keys) {
-    const value = localStorage.getItem(key);
-    if (value && value.length > 15) return value;
-  }
-
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    const value = localStorage.getItem(key);
-    if (value && /^eyJ[A-Za-z0-9_-]+\./.test(value)) return value;
-  }
-
-  return null;
+function showDriverLogin(message='') {
+  const home=document.getElementById('homeScreen');
+  if(!home)return;
+  home.innerHTML=`<section class="card">
+    <h2>${currentLanguage==='ar'?'تسجيل دخول السائق':'Driver sign in'}</h2>
+    <p class="muted small">${currentLanguage==='ar'?'أدخل رقم البطاقة المرتبط بحساب السائق المعتمد.':'Enter the national ID linked to your approved driver account.'}</p>
+    <form id="driverLoginForm">
+      <label>${currentLanguage==='ar'?'رقم البطاقة الشخصية':'National ID'}<input id="driverNationalId" required maxlength="30" autocomplete="username"></label>
+      <button class="primary w-full mt-3" type="submit">${currentLanguage==='ar'?'طلب رمز الدخول':'Request login code'}</button>
+    </form>
+    <div id="driverOtpPanel" hidden>
+      <label>${currentLanguage==='ar'?'رمز التحقق المكوّن من 6 أرقام':'6-digit verification code'}<input id="driverOtp" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
+      <button class="primary w-full mt-2" id="driverVerifyBtn" type="button">${currentLanguage==='ar'?'تأكيد الرمز والدخول':'Verify and sign in'}</button>
+    </div><p id="driverLoginMessage" class="small mt-2">${message}</p></section>`;
+  let nationalId='';
+  document.getElementById('driverLoginForm').onsubmit=async e=>{
+    e.preventDefault();nationalId=document.getElementById('driverNationalId').value.trim();
+    try{const r=await fetch(API+'/auth/request-code',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nationalId})});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'تعذر طلب الرمز');document.getElementById('driverOtpPanel').hidden=false;document.getElementById('driverLoginMessage').textContent=d.message||'اطلب رمز الدخول من الإدارة.'}
+    catch(err){document.getElementById('driverLoginMessage').textContent=err.message}
+  };
+  document.getElementById('driverVerifyBtn').onclick=async()=>{
+    try{const code=document.getElementById('driverOtp').value.trim();const r=await fetch(API+'/auth/verify-code',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nationalId,code})});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'تعذر تسجيل الدخول');if(d.account?.role!=='driver')throw Error(currentLanguage==='ar'?'هذا الحساب ليس حساب سائق.':'This account is not a driver account.');localStorage.setItem('mw_driver_token',d.token);location.reload()}
+    catch(err){document.getElementById('driverLoginMessage').textContent=err.message}
+  };
 }
 
 function showError(message) {
@@ -832,10 +844,7 @@ async function loadDriver() {
   clearError();
 
   if (!getToken()) {
-    showError(t('loginRequired'));
-    setTimeout(() => {
-      location.href = '/';
-    }, 1800);
+    showDriverLogin();
     return;
   }
 
@@ -933,6 +942,7 @@ function logout() {
   ];
 
   keys.forEach(key => localStorage.removeItem(key));
+  localStorage.removeItem('mw_driver_token');
   location.href = '/';
 }
 
