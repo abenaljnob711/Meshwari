@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="مشواري"><meta name="theme-color" content="#020d1b">
-<title>مشواري - تطبيق النقل الذكي</title><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""><script src="https://cdn.tailwindcss.com"></script>
+<title>مشواري - تطبيق النقل الذكي</title><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""><link href="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.css" rel="stylesheet"><script src="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.js"></script><script src="https://cdn.tailwindcss.com"></script>
 <style>
 :root{--bg:#f4f7f6;--card:#fff;--fg:#10251d;--muted:#64756e;--accent:#e9b949;--green:#064e3b}[data-theme=dark]{--bg:#07110e;--card:#101e19;--fg:#effff7;--muted:#a6b8af;--accent:#f3c34f;--green:#063e30}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:Tahoma,Arial,sans-serif}.card{background:var(--card);border:1px solid #80958a33;border-radius:18px;padding:16px}input:not([type=file]),select,textarea{display:block;width:100%;min-width:0;min-height:52px;padding:14px 15px;font-size:16px;line-height:1.4;border:1px solid #80958a77;border-radius:12px;background:var(--card);color:var(--fg);margin-top:8px;margin-bottom:8px}label{display:block;width:100%;font-size:14px;margin-top:12px}form{width:100%}form>label{width:100%}input[type=file]{display:none}button{border:0;border-radius:12px;padding:13px;font-weight:bold;cursor:pointer}.primary{background:var(--green);color:white}.gold{background:var(--accent);color:#17251e}.danger{background:#b91c1c;color:#fff}.muted{color:var(--muted)}.wrap{max-width:520px;min-height:100dvh;margin:auto;background:var(--bg);display:flex;flex-direction:column}header{background:#063d30;color:white;padding:18px;position:sticky;top:0;z-index:2}main{padding:15px;flex:1}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:9px}.notice{padding:11px;border-radius:10px;background:#e9b94922;margin:10px 0;font-size:13px}.hidden{display:none!important}label{display:block;font-size:13px;margin-top:9px}.small{font-size:12px}.upload-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px}.upload-actions button{min-height:48px;font-size:14px}.upload-name{display:block;min-height:20px;margin-top:7px;overflow-wrap:anywhere}.grid2{grid-template-columns:repeat(2,minmax(0,1fr))}@media(max-width:360px){.upload-actions{grid-template-columns:1fr}}
@@ -145,7 +145,7 @@ const t=k=>dict[lang][k]||k;function setDir(){document.documentElement.lang=lang
 document.getElementById('themeBtn').onclick=()=>{theme=theme==='light'?'dark':'light';document.body.dataset.theme=theme;localStorage.setItem('mw_theme',theme)};
 document.getElementById('langBtn').onclick=()=>{lang=lang==='ar'?'en':'ar';localStorage.setItem('mw_lang',lang);setDir();if(account)home();else start()};setDir();
 async function api(path,body,method='POST'){const r=await fetch(API+path,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body!==undefined?JSON.stringify(body):undefined});const d=await r.json().catch(()=>({}));if(!r.ok){const e=Error(d.error||t('error'));e.status=r.status;throw e}return d}
-function start(){chosenRole=MESH_APP_ROLE;formScreen(false)}
+function start(){chosenRole=MESH_APP_ROLE;formScreen(true)}
 function chooseRole(r){if(r!==MESH_APP_ROLE){app.innerHTML='<section class="card text-center"><h2>هذا التطبيق مخصص لـ السائق</h2></section>';return}chosenRole=MESH_APP_ROLE;formScreen(false)}
 function countryPhone(){return `<div class="grid2"><select id="country"><option value="+967">🇾🇪 Yemen +967</option><option value="+966">🇸🇦 Saudi Arabia +966</option><option value="+971">🇦🇪 UAE +971</option><option value="+968">🇴🇲 Oman +968</option><option value="+20">🇪🇬 Egypt +20</option><option value="+1">🇺🇸 USA +1</option><option value="+44">🇬🇧 UK +44</option></select><input id="phone" placeholder="${t('phone')}" inputmode="tel" required></div>`}
 function documentInput(id,label,multiple=false,capture='environment'){
@@ -174,7 +174,8 @@ async function collectRegistrationDocuments(){
  if(docs.reduce((sum,item)=>sum+item.dataUrl.length,0)>16*1024*1024)throw Error('إجمالي حجم الصور كبير. اختر صوراً أصغر.');
  return docs;
 }
-function formScreen(login){app.innerHTML=`<section class="card"><h2 class="font-bold text-lg"><span class="role-icon">${chosenRole==='passenger'?'👤':'🚕'}</span> ${login?t('login'):t('register')} - <span class="role-name">${t(chosenRole)}</span></h2><form id="regForm">${login?`<label>${t('nid')}<input id="nid" required inputmode="numeric"></label>`:`<label>${t('name')}<input id="name" required></label><label>${t('nid')}<input id="nid" required inputmode="numeric"></label><label>${t('phone')}${countryPhone()}</label><hr class="my-3"><h3 class="font-bold">${t('idFront')}</h3>${documentInput('idFront',t('idFront'))}${documentInput('idBack',t('idBack'))}${chosenRole==='driver'?`<hr class="my-3"><h3 class="font-bold">${t('vehicleDocs')}</h3>${documentInput('vehicleDocuments',t('vehicleDocs'),true)}${documentInput('driverSelfie',t('driverSelfie'),false,'user')}${documentInput('vehiclePhoto',t('vehiclePhoto'))}<hr class="my-3"><h3 class="font-bold">${t('carType')}</h3><label>${t('carType')}<input id="carType" required></label><label>${t('model')}<input id="carModel" required></label><label>${t('color')}<input id="carColor" required></label><label>${t('plate')}<input id="plateNumber" required></label><label>${t('reg')}<input id="registrationNumber" required></label>`:''}` }<button id="regSubmit" class="primary w-full mt-4">${login?t('request'):t('register')}</button></form><button class="w-full mt-2 gold" onclick="formScreen(${!login})">${login?t('back'):t('login')}</button><p id="msg" class="notice hidden"></p></section>`;
+function formScreen(login){app.innerHTML=`<section class="card"><div class="flex gap-2 mb-3" role="group" aria-label="Language"><button type="button" class="tab flex-1" data-auth-lang="ar">العربية</button><button type="button" class="tab flex-1" data-auth-lang="en">English</button></div><h2 class="font-bold text-lg"><span class="role-icon">${chosenRole==='passenger'?'👤':'🚕'}</span> ${login?t('login'):t('register')} - <span class="role-name">${t(chosenRole)}</span></h2><form id="regForm">${login?`<label>${t('nid')}<input id="nid" required inputmode="numeric"></label>`:`<label>${t('name')}<input id="name" required></label><label>${t('nid')}<input id="nid" required inputmode="numeric"></label><label>${t('phone')}${countryPhone()}</label><hr class="my-3"><h3 class="font-bold">${t('idFront')}</h3>${documentInput('idFront',t('idFront'))}${documentInput('idBack',t('idBack'))}${chosenRole==='driver'?`<hr class="my-3"><h3 class="font-bold">${t('vehicleDocs')}</h3>${documentInput('vehicleDocuments',t('vehicleDocs'),true)}${documentInput('driverSelfie',t('driverSelfie'),false,'user')}${documentInput('vehiclePhoto',t('vehiclePhoto'))}<hr class="my-3"><h3 class="font-bold">${t('carType')}</h3><label>${t('carType')}<input id="carType" required></label><label>${t('model')}<input id="carModel" required></label><label>${t('color')}<input id="carColor" required></label><label>${t('plate')}<input id="plateNumber" required></label><label>${t('reg')}<input id="registrationNumber" required></label>`:''}` }<button id="regSubmit" class="primary w-full mt-4">${login?t('request'):t('register')}</button></form><button class="w-full mt-2 gold" onclick="formScreen(${!login})">${login?t('back'):t('login')}</button><p id="msg" class="notice hidden"></p></section>`;
+ app.querySelectorAll('[data-auth-lang]').forEach(button=>{button.setAttribute('aria-pressed',String(button.dataset.authLang===lang));button.onclick=()=>{lang=button.dataset.authLang;localStorage.setItem('mw_lang',lang);localStorage.setItem('mw_map_preferences_v1',JSON.stringify({...JSON.parse(localStorage.getItem('mw_map_preferences_v1')||'{}'),language:lang}));window.MeshwariMapSettings?.setLanguage(lang);setDir();formScreen(login)}});
  document.getElementById('regForm').onsubmit=async e=>{e.preventDefault();const submit=document.getElementById('regSubmit');submit.disabled=true;try{const nid=document.getElementById('nid').value.trim();if(login){await api('/auth/request-code',{nationalId:nid});codeScreen(nid);return}const phone=document.getElementById('country').value+document.getElementById('phone').value.trim();const body={role:chosenRole,nationalId:nid,fullName:document.getElementById('name').value.trim(),phone};body.documents=await collectRegistrationDocuments();if(chosenRole==='driver')body.car={type:document.getElementById('carType').value,model:document.getElementById('carModel').value,color:document.getElementById('carColor').value,plateNumber:document.getElementById('plateNumber').value,registrationNumber:document.getElementById('registrationNumber').value};submit.textContent=t('uploading');await api('/register',body);message(t('pending'))}catch(err){message(err.message)}finally{if(document.getElementById('regSubmit')){submit.disabled=false;submit.textContent=login?t('request'):t('register')}}};}
 function message(s){const m=document.getElementById('msg');if(m){m.textContent=s;m.classList.remove('hidden')}else alert(s)}
 function codeScreen(nid){app.innerHTML=`<section class="card"><h2 class="font-bold">${t('verify')}</h2><p class="muted text-sm mt-2">${t('code')}</p><input id="otp" maxlength="6" inputmode="numeric" placeholder="000000"><button class="primary w-full mt-3" id="verify">${t('verify')}</button><p id="msg" class="notice hidden"></p></section>`;document.getElementById('verify').onclick=async()=>{try{const d=await api('/auth/verify-code',{nationalId:nid,code:document.getElementById('otp').value});token=d.token;await window.MeshwariSession?.setToken(token);account=d.account;home()}catch(e){message(e.message)}}}
@@ -553,6 +554,7 @@ html,body{overscroll-behavior-y:contain}
 let driverPanelTimer=null,driverOpenChatId=null,driverLocationWatchId=null,driverLocationLastSent=0;
 async function sendDriverLocation(position){
  if(!account||account.role!=='driver'||!token||account.is_off_duty)return;
+ updateDriverNavigationPosition(position);
  const now=Date.now();if(now-driverLocationLastSent<12000)return;
  driverLocationLastSent=now;
  try{await api('/driver/location',{latitude:position.coords.latitude,longitude:position.coords.longitude},'PUT')}
@@ -571,10 +573,103 @@ function startDriverLocation(){
  navigator.geolocation.getCurrentPosition(sendDriverLocation,()=>{}, {enableHighAccuracy:true,maximumAge:5000,timeout:12000});
 }
 
+let driverNavigation={trip:null,map:null,line:null,marker:null,steps:[],stepIndex:0,lastAnnouncement:-1,lastReroute:0,lastPosition:null,heading:0,orientationHandler:null};
+function driverNavSpeak(text){if(!text||!window.MeshwariMapSettings?.get()?.voice||!('speechSynthesis'in window))return;window.MeshwariMapSettings.speak(text)}
+function driverManeuverText(step){
+ const m=step.maneuver||{},type=m.type||'continue',modifier=m.modifier||'';
+ const names={depart:'ابدأ السير',turn:'انعطف','new name':'استمر في الطريق',continue:'واصل السير',merge:'اندماج','on ramp':'ادخل المنحدر','off ramp':'اخرج من المنحدر',fork:'اتبع التفرع',roundabout:'ادخل الدوار',rotary:'ادخل الدوار',arrive:'وصلت إلى وجهتك','end of road':'نهاية الطريق'};
+ const turns={left:'يساراً',right:'يميناً','slight left':'يساراً قليلاً','slight right':'يميناً قليلاً','sharp left':'يساراً حاداً','sharp right':'يميناً حاداً',uturn:'استدر للخلف'};
+ return (names[type]||'واصل السير')+(modifier?' '+(turns[modifier]||modifier):'')+(step.name?' على '+step.name:'');
+}
+function driverDistanceMeters(a,b){const R=6371000,rad=v=>v*Math.PI/180,dLat=rad(b[0]-a[0]),dLon=rad(b[1]-a[1]),x=Math.sin(dLat/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(dLon/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
+function driverSegmentDistanceMeters(p,a,b){
+ const lat=(p[0]+a[0]+b[0])/3*Math.PI/180,scaleX=111320*Math.cos(lat),scaleY=110540;
+ const x1=(a[1]-p[1])*scaleX,y1=(a[0]-p[0])*scaleY,x2=(b[1]-p[1])*scaleX,y2=(b[0]-p[0])*scaleY;
+ const dx=x2-x1,dy=y2-y1,t=Math.max(0,Math.min(1,-(x1*dx+y1*dy)/(dx*dx+dy*dy||1)));
+ return Math.hypot(x1+t*dx,y1+t*dy);
+}
+function driverApplyMapPreferences(){
+ const map=driverNavigation.map,p=window.MeshwariMapSettings?.get?.();if(!map||!p||!map.isStyleLoaded())return;
+ map.easeTo({pitch:p.view==='3d'?55:0,bearing:p.followHeading?driverNavigation.heading:0,duration:350});
+}
+function driverAdd3DBuildings(map){
+ try{if(map.getLayer('mw-3d-buildings'))return;const style=map.getStyle(),source=style.sources?.openmaptiles;if(!source)return;
+ map.addLayer({id:'mw-3d-buildings',source:'openmaptiles','source-layer':'building',type:'fill-extrusion',minzoom:14,paint:{'fill-extrusion-color':['interpolate',['linear'],['get','render_height'],0,'#cbd5e1',80,'#94a3b8'],'fill-extrusion-height':['coalesce',['get','render_height'],['get','height'],8],'fill-extrusion-base':['coalesce',['get','render_min_height'],0],'fill-extrusion-opacity':0.82}});
+ }catch(e){console.warn('3D building layer unavailable in the selected map style',e)}
+}
+function driverSetHeading(degrees){
+ if(!Number.isFinite(degrees))return;
+ driverNavigation.heading=((degrees%360)+360)%360;
+ const p=window.MeshwariMapSettings?.get?.();if(p?.followHeading&&driverNavigation.map?.isStyleLoaded())driverNavigation.map.setBearing(driverNavigation.heading);
+}
+function driverEnableCompass(){
+ if(driverNavigation.orientationHandler)return;
+ const handler=e=>{let heading;if(Number.isFinite(e.webkitCompassHeading))heading=e.webkitCompassHeading;else if(Number.isFinite(e.alpha))heading=(360-e.alpha)%360;if(Number.isFinite(heading))driverSetHeading(heading)};
+ driverNavigation.orientationHandler=handler;
+ if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+  DeviceOrientationEvent.requestPermission().then(v=>{if(v==='granted')window.addEventListener('deviceorientation',handler,true)}).catch(()=>{});
+ }else if(typeof DeviceOrientationEvent!=='undefined')window.addEventListener('deviceorientation',handler,true);
+}
+function updateDriverNavigationPosition(position){
+ if(!driverNavigation.trip)return;
+ const p=[position.coords.latitude,position.coords.longitude];
+ if(driverNavigation.marker)driverNavigation.marker.setLngLat([p[1],p[0]]);
+ if(Number.isFinite(position.coords.heading)&&position.coords.heading>=0)driverSetHeading(position.coords.heading);
+ else if(driverNavigation.lastPosition){const a=driverNavigation.lastPosition,dy=p[0]-a[0],dx=(p[1]-a[1])*Math.cos(p[0]*Math.PI/180);if(Math.hypot(dx,dy)>0.00001)driverSetHeading((Math.atan2(dx,dy)*180/Math.PI+360)%360)}
+ driverNavigation.lastPosition=p;
+ const step=driverNavigation.steps[driverNavigation.stepIndex];if(!step)return;
+ const loc=step.maneuver?.location;if(!loc)return;
+ const distance=driverDistanceMeters(p,[loc[1],loc[0]]);
+ const label=driverManeuverText(step),meters=Math.max(0,Math.round(distance));
+ const box=document.getElementById('driverNavInstruction'),distanceText=window.MeshwariMapSettings?.formatDistance?.(meters)||meters+' م';
+ if(box)box.textContent=distance<35?'الآن: '+label:'بعد '+distanceText+': '+label;
+ if(distance<45&&driverNavigation.lastAnnouncement!==driverNavigation.stepIndex){driverNavigation.lastAnnouncement=driverNavigation.stepIndex;driverNavSpeak('بعد قليل، '+label);driverNavigation.stepIndex=Math.min(driverNavigation.stepIndex+1,driverNavigation.steps.length-1)}
+ const coords=driverNavigation.line?.coordinates||[];
+ let offRoute=Infinity;for(let i=1;i<coords.length;i++){if(i%Math.max(1,Math.floor(coords.length/100))===0||i===coords.length-1)offRoute=Math.min(offRoute,driverSegmentDistanceMeters(p,[coords[i-1][1],coords[i-1][0]],[coords[i][1],coords[i][0]]))}
+ if(offRoute>90&&Date.now()-driverNavigation.lastReroute>20000){driverNavigation.lastReroute=Date.now();buildDriverNavigationRoute(p,driverNavigation.trip).catch(e=>console.warn('Route refresh failed',e))}
+}
+async function buildDriverNavigationRoute(origin,trip){
+ const dest=[Number(trip.dropoff_lat),Number(trip.dropoff_lng)];if(!Number.isFinite(dest[0])||!Number.isFinite(dest[1]))throw new Error('إحداثيات الوجهة غير متوفرة لهذه الرحلة');
+ const url='https://router.project-osrm.org/route/v1/driving/'+origin[1]+','+origin[0]+';'+dest[1]+','+dest[0]+'?overview=full&geometries=geojson&steps=true';
+ const response=await fetch(url);if(!response.ok)throw new Error('تعذر الاتصال بخدمة تخطيط المسار');
+ const data=await response.json();if(data.code!=='Ok'||!data.routes?.[0])throw new Error('لم يتم العثور على طريق إلى الوجهة');
+ const route=data.routes[0],coords=route.geometry.coordinates;
+ driverNavigation.line=coords;
+ if(driverNavigation.map?.isStyleLoaded()){
+  const feature={type:'Feature',properties:{},geometry:{type:'LineString',coordinates:coords}};
+  if(driverNavigation.map.getSource('mw-driver-route'))driverNavigation.map.getSource('mw-driver-route').setData(feature);
+  else{driverNavigation.map.addSource('mw-driver-route',{type:'geojson',data:feature});driverNavigation.map.addLayer({id:'mw-driver-route-line',type:'line',source:'mw-driver-route',layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':'#087fdb','line-width':7,'line-opacity':0.9}})}
+  const bounds=coords.reduce((b,c)=>b.extend(c),new maplibregl.LngLatBounds(coords[0],coords[0]));driverNavigation.map.fitBounds(bounds,{padding:45,duration:600});
+ }
+ driverNavigation.steps=(route.legs||[]).flatMap(l=>l.steps||[]).filter(st=>st.maneuver?.location);driverNavigation.stepIndex=0;driverNavigation.lastAnnouncement=-1;
+ const distance=window.MeshwariMapSettings?.formatDistance?.(route.distance)||Math.round(route.distance)+' م';
+ const duration=Math.round(route.duration/60);
+ const summary=document.getElementById('driverNavSummary');if(summary)summary.textContent='المسافة '+distance+' · الوقت التقريبي '+duration+' دقيقة';
+ const instruction=document.getElementById('driverNavInstruction');if(instruction)instruction.textContent=driverNavigation.steps.length?driverManeuverText(driverNavigation.steps[0]):'اتبع المسار الأزرق';
+ driverNavSpeak('تم تحديث المسار. '+(driverNavigation.steps[0]?driverManeuverText(driverNavigation.steps[0]):'اتبع المسار الأزرق'));
+}
+async function startDriverNavigation(tripId){
+ const trips=await api('/driver/trips',undefined,'GET'),trip=(trips.trips||[]).find(t=>Number(t.id)===Number(tripId));
+ if(!trip)throw new Error('الرحلة غير موجودة أو لم تعد نشطة');
+ if(!navigator.geolocation)throw new Error('تحديد الموقع غير مدعوم على هذا الجهاز');
+ if(!Number.isFinite(Number(trip.dropoff_lat))||!Number.isFinite(Number(trip.dropoff_lng)))throw new Error('لا توجد إحداثيات وجهة محفوظة لهذه الرحلة؛ لا يمكن بدء ملاحة موثوقة');
+ driverNavigation.trip=trip;
+ const panel=document.getElementById('driverNavigationPanel');if(panel)panel.hidden=false;
+ const mapEl=document.getElementById('driverNavigationMap');
+ if(mapEl&&window.maplibregl&&!driverNavigation.map){
+  driverNavigation.map=new maplibregl.Map({container:mapEl,style:'https://tiles.openfreemap.org/styles/liberty',center:[49.125,14.5404],zoom:14,pitch:window.MeshwariMapSettings?.get?.().view==='3d'?55:0,attributionControl:true});
+  driverNavigation.map.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'top-right');
+  driverNavigation.map.on('load',()=>{driverAdd3DBuildings(driverNavigation.map);driverApplyMapPreferences();if(driverNavigation.lastPosition)buildDriverNavigationRoute(driverNavigation.lastPosition,trip).catch(e=>console.warn(e))});
+  driverNavigation.map.on('error',e=>console.warn('Navigation map error',e.error||e));
+ }
+ driverEnableCompass();
+ navigator.geolocation.getCurrentPosition(async pos=>{try{const p=[pos.coords.latitude,pos.coords.longitude];driverNavigation.lastPosition=p;if(driverNavigation.map){if(!driverNavigation.marker)driverNavigation.marker=new maplibregl.Marker({color:'#168cff'}).setLngLat([p[1],p[0]]).addTo(driverNavigation.map);else driverNavigation.marker.setLngLat([p[1],p[0]])}await buildDriverNavigationRoute(p,trip)}catch(e){alert(e.message)}},{enableHighAccuracy:true,timeout:15000,maximumAge:3000});
+}
+window.addEventListener('meshwari:map-preferences-changed',driverApplyMapPreferences);
 const statusLabel={requested:'طلب جديد',accepted:'وافق السائق',arrived:'وصل السائق',in_progress:'الرحلة جارية',completed:'مكتملة',cancelled:'ملغاة'};
 function ensurePanels(){
  if(!account||account.role!=='driver')return;
- if(!document.getElementById('driverTripsPanel'))app.insertAdjacentHTML('beforeend','<section class="card mt-3" id="driverTripsPanel"><h3 class="font-bold text-lg">الطلبات والرحلات</h3><div id="driverTripsContent" class="small muted mt-2">جارٍ تحميل الطلبات...</div></section><section class="card mt-3" id="driverPretripPanel"><h3 class="font-bold text-lg">محادثات التفاوض</h3><div id="driverPretripContent" class="small muted mt-2">جارٍ تحميل المحادثات...</div></section>');
+ if(!document.getElementById('driverTripsPanel'))app.insertAdjacentHTML('beforeend','<section class="card mt-3" id="driverTripsPanel"><h3 class="font-bold text-lg">الطلبات والرحلات</h3><section id="driverNavigationPanel" class="card mt-2" hidden><b>الملاحة الصوتية</b><p id="driverNavInstruction" class="mt-2 font-bold" aria-live="polite">جارٍ تجهيز المسار...</p><p id="driverNavSummary" class="small mt-1"></p><div id="driverNavigationMap" style="height:280px;border-radius:16px;overflow:hidden;margin-top:10px"></div></section><div id="driverTripsContent" class="small muted mt-2">جارٍ تحميل الطلبات...</div></section><section class="card mt-3" id="driverPretripPanel"><h3 class="font-bold text-lg">محادثات التفاوض</h3><div id="driverPretripContent" class="small muted mt-2">جارٍ تحميل المحادثات...</div></section>');
 }
 async function loadDriverWork(){
  if(!account||account.role!=='driver'||!token)return;
@@ -586,10 +681,11 @@ async function loadDriverWork(){
   if(tripsBox)tripsBox.innerHTML=trips.length?trips.map(t=>{
    const next={requested:'accepted',accepted:'arrived',arrived:'in_progress',in_progress:'completed'}[t.status];
    const label={accepted:'قبول الرحلة',arrived:'وصلت إلى الراكب',in_progress:'بدء الرحلة',completed:'إنهاء الرحلة'}[next]||'';
-   return '<article class="border-b py-3"><b>رحلة #'+Number(t.id)+' · '+escapeHtml(statusLabel[t.status]||t.status)+'</b><p class="mt-1">الوجهة: '+escapeHtml(t.dropoff_address||'—')+'</p><p>الراكب: '+escapeHtml(t.passenger_name||'—')+'</p><p>الأجرة: '+escapeHtml(t.fare_amount||'—')+' ريال</p>'+(next?'<button class="primary w-full mt-2" data-driver-trip="'+Number(t.id)+'" data-next-status="'+next+'">'+label+'</button>':'')+'</article>';
+   return '<article class="border-b py-3"><b>رحلة #'+Number(t.id)+' · '+escapeHtml(statusLabel[t.status]||t.status)+'</b><p class="mt-1">الوجهة: '+escapeHtml(t.dropoff_address||'—')+'</p><p>الراكب: '+escapeHtml(t.passenger_name||'—')+'</p><p>الأجرة: '+escapeHtml(t.fare_amount||'—')+' ريال</p>'+(next?'<button class="primary w-full mt-2" data-driver-trip="'+Number(t.id)+'" data-next-status="'+next+'">'+label+'</button>':'')+(['accepted','arrived','in_progress'].includes(t.status)?'<button class="tab w-full mt-2" data-driver-nav="'+Number(t.id)+'">ابدأ الملاحة إلى الوجهة</button>':'')+'</article>';
   }).join(''):'<p class="muted mt-2">لا توجد طلبات أو رحلات حالية.</p>';
   if(chatsBox)chatsBox.innerHTML=(cd.chats||[]).length?cd.chats.map(c=>'<article class="border-b py-3"><b>محادثة تفاوض #'+Number(c.id)+'</b><p class="small mt-1">الوجهة: '+escapeHtml(c.dropoff_address||'—')+'</p><p class="small">الحالة: '+(c.status==='agreed'?'تم الاتفاق على الأجرة':'بانتظار التفاوض')+'</p><button class="tab w-full mt-2" data-driver-chat="'+Number(c.id)+'">فتح المحادثة</button></article>').join(''):'<p class="muted mt-2">لا توجد محادثات تفاوض حالياً.</p>';
   app.querySelectorAll('[data-driver-trip]').forEach(b=>b.onclick=async()=>{try{await api('/trips/'+Number(b.dataset.driverTrip)+'/status',{status:b.dataset.nextStatus},'PATCH');await loadDriverWork()}catch(e){alert(e.message)}});
+  app.querySelectorAll('[data-driver-nav]').forEach(b=>b.onclick=async()=>{try{await startDriverNavigation(Number(b.dataset.driverNav))}catch(e){alert(e.message)}});
   app.querySelectorAll('[data-driver-chat]').forEach(b=>b.onclick=()=>openDriverPretripChat(Number(b.dataset.driverChat)));
   if(driverOpenChatId&&chatsBox&&!chatsBox.contains(document.activeElement))await openDriverPretripChat(driverOpenChatId);
  }catch(e){if(tripsBox)tripsBox.textContent=e.message;if(chatsBox)chatsBox.textContent=e.message}
