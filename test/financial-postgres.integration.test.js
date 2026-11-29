@@ -1,0 +1,103 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { Client } = require('pg');
+const { recordCashTripCommission } = require('../lib/record-cash-trip-commission');
+
+test('PostgreSQL migration, atomic settlement, rollback and concurrent idempotency', {
+  skip: !process.env.TEST_DATABASE_URL && 'TEST_DATABASE_URL is not configured'
+}, async () => {
+  const schema = 'mesh_finance_ci';
+  const admin = new Client({ connectionString: process.env.TEST_DATABASE_URL });
+  await admin.connect();
+  const connect = async () => {
+    const client = new Client({ connectionString: process.env.TEST_DATABASE_URL });
+    await client.connect();
+    await client.query('SET search_path TO ' + schema);
+    return client;
+  };
+  let a, b;
+  try {
+    await admin.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE');
+    await admin.query('CREATE SCHEMA ' + schema);
+    await admin.query('SET search_path TO ' + schema);
+    await admin.query(`
+      CREATE TABLE mesh_accounts (id BIGINT PRIMARY KEY);
+      CREATE TABLE mesh_driver_profiles (
+        account_id BIGINT PRIMARY KEY REFERENCES mesh_accounts(id)
+      );
+      CREATE TABLE mesh_trips (
+        id BIGSERIAL PRIMARY KEY,
+        driver_id BIGINT,
+        fare_amount NUMERIC(12,2) NOT NULL,
+        status VARCHAR(20) NOT NULL
+      );
+    `);
+    const migration = fs.readFileSync(
+      path.join(__dirname, '../supabase/migrations/20261129180000_create_trip_financial_ledgers.sql'),
+      'utf8'
+    );
+    await admin.query(migration);
+    await admin.query('INSERT INTO mesh_accounts(id) VALUES (9)');
+    await admin.query('INSERT INTO mesh_driver_profiles(account_id) VALUES (9)');
+    await admin.query(`
+      INSERT INTO mesh_trips(id,driver_id,fare_amount,status)
+      VALUES (71,9,100.00,'completed'),(72,9,100.00,'completed'),(73,9,100.00,'completed')
+    `);
+
+    const trip = id => ({
+      id, driver_id: 9, status: 'completed', payment_method: 'cash',
+      fare_amount: '100.00', commission_rate_snapshot: '10.00', currency_code: 'YER'
+    });
+
+    a = await connect();
+    await a.query('BEGIN');
+    await recordCashTripCommission(a, trip(71));
+    await a.query('COMMIT');
+
+    let result = await admin.query(
+      `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
+    );
+    assert.equal(result.rows[0].balance, '-10.00');
+    result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_trip_financial_ledger WHERE trip_id=71`);
+    assert.equal(result.rows[0].n, 1);
+
+    // A failed outer transaction must undo ledger, wallet and transaction writes together.
+    await a.query('BEGIN');
+    await recordCashTripCommission(a, trip(72));
+    await a.query('ROLLBACK');
+    result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_trip_financial_ledger WHERE trip_id=72`);
+    assert.equal(result.rows[0].n, 0);
+    result = await admin.query(
+      `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
+    );
+    assert.equal(result.rows[0].balance, '-10.00');
+
+    // Two transactions racing to settle one trip must create one debit only.
+    b = await connect();
+    await a.query('BEGIN');
+    await recordCashTripCommission(a, trip(73));
+    await b.query('BEGIN');
+    const competingSettlement = recordCashTripCommission(b, trip(73));
+    await a.query('COMMIT');
+    await competingSettlement;
+    await b.query('COMMIT');
+
+    result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_trip_financial_ledger WHERE trip_id=73`);
+    assert.equal(result.rows[0].n, 1);
+    result = await admin.query(
+      `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
+    );
+    assert.equal(result.rows[0].balance, '-20.00');
+    result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_driver_wallet_transactions WHERE driver_id=9`);
+    assert.equal(result.rows[0].n, 2);
+  } finally {
+    if (a) await a.end();
+    if (b) await b.end();
+    await admin.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE');
+    await admin.end();
+  }
+});
