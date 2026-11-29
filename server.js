@@ -1736,11 +1736,17 @@ app.put('/api/admin/financial-settings', auth, role('admin'), asyncHandler(async
        SET setting_value=EXCLUDED.setting_value,updated_at=NOW()`,
       [rate.toFixed(2),currency]
     );
+    const actorId=adminActorId(req);
+    await client.query(
+      `INSERT INTO mesh_audit_logs(actor_id,action,target_id,details)
+       VALUES($1,'financial_settings_updated',NULL,$2::jsonb)`,
+      [actorId && /^\\d+$/.test(String(actorId)) ? actorId : null,
+       JSON.stringify({commissionRate:rate,defaultCurrency:currency})]
+    );
     await client.query('COMMIT');
-    await audit(adminActorId(req),'financial_settings_updated',null,{commissionRate:rate,defaultCurrency:currency});
     res.json({ok:true,settings:{commissionRate:rate,defaultCurrency:currency}});
   }catch(error){
-    await client.query('ROLLBACK');
+    try{await client.query('ROLLBACK')}catch(rollbackError){error.rollbackError=rollbackError}
     throw error;
   }finally{client.release();}
 }));
