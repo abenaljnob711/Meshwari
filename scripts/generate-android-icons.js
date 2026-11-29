@@ -16,7 +16,15 @@ if (!fs.existsSync(path.join(res, 'mipmap-mdpi'))) {
 
 const densities = { mdpi: 48, hdpi: 72, xhdpi: 96, xxhdpi: 144, xxxhdpi: 192 };
 const adaptiveForeground = { mdpi: 108, hdpi: 162, xhdpi: 216, xxhdpi: 324, xxxhdpi: 432 };
-const foregroundXml = path.join(res, 'drawable-anydpi-v24', 'ic_launcher_foreground.xml');
+
+function findFiles(directory, filename, found = []) {
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const full = path.join(directory, entry.name);
+    if (entry.isDirectory()) findFiles(full, filename, found);
+    else if (entry.name === filename) found.push(full);
+  }
+  return found;
+}
 
 (async () => {
   for (const [density, size] of Object.entries(densities)) {
@@ -37,18 +45,33 @@ const foregroundXml = path.join(res, 'drawable-anydpi-v24', 'ic_launcher_foregro
     }).png().toFile(path.join(dir, 'ic_launcher_foreground.png'));
   }
 
-  // Capacitor's adaptive icon XML points to @drawable/ic_launcher_foreground.
-  // Replace its default vector artwork so Android 8+ uses Meshwari's generated
-  // transparent foreground bitmap instead of the stock Capacitor icon.
-  if (fs.existsSync(path.dirname(foregroundXml))) {
-    fs.writeFileSync(foregroundXml, `<?xml version="1.0" encoding="utf-8"?>
+  // Capacitor templates may place the adaptive foreground vector in different
+  // drawable resource qualifiers. Replace every matching vector resource.
+  const foregroundVectors = findFiles(res, 'ic_launcher_foreground.xml');
+  if (!foregroundVectors.length) {
+    throw new Error('Capacitor adaptive foreground XML was not found; refusing to ship a possibly default icon');
+  }
+  for (const file of foregroundVectors) {
+    fs.writeFileSync(file, `<?xml version="1.0" encoding="utf-8"?>
 <bitmap xmlns:android="http://schemas.android.com/apk/res/android"
     android:src="@mipmap/ic_launcher_foreground"
     android:gravity="center" />
 `);
-  } else {
-    throw new Error('Adaptive icon foreground resource directory is missing');
   }
 
-  console.log('Generated Meshwari launcher and adaptive icons for all Android densities');
+  const adaptiveIcons = [
+    path.join(res, 'mipmap-anydpi-v26', 'ic_launcher.xml'),
+    path.join(res, 'mipmap-anydpi-v26', 'ic_launcher_round.xml')
+  ];
+  for (const file of adaptiveIcons) {
+    if (!fs.existsSync(file)) {
+      throw new Error('Expected Android adaptive icon resource is missing: ' + file);
+    }
+    const xml = fs.readFileSync(file, 'utf8');
+    if (!xml.includes('ic_launcher_foreground')) {
+      throw new Error('Adaptive icon does not reference the Meshwari foreground: ' + file);
+    }
+  }
+
+  console.log('Generated and verified Meshwari launcher/adaptive icon resources for all Android densities');
 })().catch(error => { console.error(error); process.exitCode = 1; });
