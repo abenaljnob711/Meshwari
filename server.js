@@ -1180,7 +1180,7 @@ app.patch('/api/admin/trips/:id/payment',auth,role('admin'),asyncHandler(async(r
       return res.status(409).json({error:'تم إقفال الدفع لهذه الرحلة ولا يمكن إعادة فتح المحادثة'});
     }
     if(paymentStatus==='paid' && !t.settlement_recorded_at) {
-      if(t.payment_method==='electronic' && !req.body?.collectionConfirmed) {
+      if(t.payment_method==='electronic' && req.body?.collectionConfirmed!==true) {
         await client.query('ROLLBACK');
         return res.status(409).json({error:'يجب تأكيد استلام قيمة الرحلة فعلياً قبل تسجيل التسوية الإلكترونية'});
       }
