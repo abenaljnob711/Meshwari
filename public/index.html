@@ -142,7 +142,25 @@ main#app{padding:0 10px 12px;flex:1}
 #meshwariSplash .mw-splash-spinner{width:20px;height:20px;border:3px solid #ffffff44;border-top-color:#fff;border-radius:50%;animation:mwSplashSpin .75s linear infinite}
 @keyframes mwSplashSpin{to{transform:rotate(360deg)}}
 </style>
-</head>
+<style id="mw-shared-map-drawer">
+#passengerMap{height:calc(100dvh - 12px)!important;min-height:520px!important;max-height:none!important}
+.map-box-wrap{height:calc(100dvh - 12px)!important;min-height:520px!important;margin:0 -10px 12px!important}
+.passenger-map-search{position:absolute;z-index:700;top:12px;left:12px;right:12px;max-width:650px;margin:auto}
+.passenger-map-search input{width:100%;height:50px;padding:10px 15px;border:1px solid #d1d5db;border-radius:14px;background:#fff;color:#111827;box-shadow:0 3px 14px #0003;font-size:15px}
+#passengerDestinationResults{position:absolute;top:56px;left:0;right:0;max-height:42dvh;overflow:auto;background:#fff;color:#111827;border-radius:12px;box-shadow:0 8px 24px #0003}
+#passengerDestinationResults button{display:block;width:100%;padding:11px 14px;text-align:right;background:#fff;color:#111827;border:0;border-bottom:1px solid #e5e7eb}
+#passengerDestinationResults small,#passengerDestinationResults b{display:block}#passengerDestinationResults small{font-size:11px;color:#64748b;margin-top:4px}
+.map-search-message{padding:14px;font-size:13px;color:#475569}
+.mw-app-drawer{position:fixed;inset:0;z-index:3000;background:var(--bg);color:var(--fg);display:none;flex-direction:column;padding:18px;overflow:auto}
+.mw-app-drawer.open{display:flex}.mw-app-drawer-head{display:flex;justify-content:space-between;align-items:center;padding:12px 0 24px;font-size:20px}
+.mw-app-drawer button{width:100%;min-height:52px;margin:5px 0;padding:12px 16px;text-align:right;background:var(--card);color:var(--fg);border:1px solid var(--border);border-radius:14px;font-weight:800}
+.mw-app-drawer-head button{width:46px;min-height:42px;text-align:center}
+.mw-app-drawer .mw-drawer-back{margin-top:auto}
+body.mw-drawer-open{overflow:hidden}.mw-map-settings{min-height:100dvh;padding:20px;background:var(--bg);color:var(--fg)}
+.mw-map-settings button{padding:12px 16px;border-radius:12px;background:#00c853;color:white;margin:10px 0}
+.mw-map-settings label{display:block;margin-top:18px}
+@media(max-width:600px){#passengerMap,.map-box-wrap{height:calc(100dvh - 8px)!important}}
+</style></head>
 <body data-theme="light">
 
 <div id="meshwariSplash" role="status" aria-live="polite" aria-label="تهيئة التطبيق">
@@ -172,6 +190,7 @@ main#app{padding:0 10px 12px;flex:1}
   </div>
   <div class="topbar-actions">
    <button class="top-mini-btn" type="button" onclick="refreshMeshwariPage(this)" title="تحديث">↻</button>
+   <button class="top-mini-btn" type="button" onclick="togglePassengerDrawer(true)" aria-label="القائمة">☰</button>
    <button class="top-mini-btn" id="langBtn" type="button">EN</button>
    <button class="top-mini-btn" id="themeBtn" type="button" aria-label="المظهر">☾</button>
   </div>
@@ -193,6 +212,7 @@ main#app{padding:0 10px 12px;flex:1}
    <span>حسابي</span>
   </button>
  </nav>
+ <div id="passengerDrawer" class="mw-app-drawer" aria-hidden="true"><div class="mw-app-drawer-head"><b>مشواري</b><button type="button" onclick="togglePassengerDrawer(false)">✕</button></div><button onclick="passengerDrawerGo('home')">الرئيسية</button><button onclick="passengerDrawerGo('trips')">رحلاتي</button><button onclick="passengerDrawerGo('wallet')">محفظتي</button><button onclick="passengerDrawerGo('account')">حسابي</button><button onclick="renderMapSettingsScreen()">إعدادات الخريطة</button><button class="mw-drawer-back" onclick="togglePassengerDrawer(false)">رجوع إلى الخريطة</button></div>
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
@@ -204,7 +224,7 @@ let lang=localStorage.getItem('mw_lang')||'ar';
 let theme=localStorage.getItem('mw_theme')||'light';
 let token=localStorage.getItem('mw_token')||'';
 let account=null, accountUnlocked=false, activeTab='home';
-let passengerMap=null, userLatLng=[14.5425,49.1242], destLatLng=null;
+let passengerMap=null, userLatLng=[14.5425,49.1242], destLatLng=null, passengerUserMarker=null, passengerDestinationMarker=null, passengerLocationWatchId=null, passengerSearchTimer=null, passengerSearchController=null;
 let pickupText='موقعي الحالي • المكلا، حضرموت، الشحر';
 let pickupSubText='المكلا، حضرموت، الشحر';
 let destinationText='';
@@ -338,6 +358,7 @@ function renderHomeScreen(){
  const vObj=vehicles.find(v=>v.id===selectedVehicle)||vehicles[0];
  app.innerHTML=`
   <div class="map-box-wrap">
+   <div class="passenger-map-search" dir="rtl"><input id="passengerDestinationSearch" type="search" placeholder="البحث عن الوجهة" autocomplete="off" aria-label="البحث عن الوجهة"><div id="passengerDestinationResults" hidden></div></div>
    <div id="passengerMap" role="application" aria-label="خريطة تحديد موقع الانطلاق والوجهة"></div>
    <div class="map-city-badge">📍 ${escapeHtml(t('region'))}</div>
    <div id="passengerMapLoadStatus" class="map-load-status" role="status" aria-live="polite"></div>
@@ -460,59 +481,65 @@ function setPassengerMapStatus(message,allowRetry=false){
  }
 }
 function initPassengerMap(){
- const el=document.getElementById('passengerMap');
- if(!el||!window.L)return;
- if(passengerMap){passengerMap.remove();passengerMap=null;}
- passengerMap=L.map(el,{zoomControl:true,attributionControl:false}).setView(userLatLng,12);
- let fallbackStarted=false, tileErrors=0;
- const primary=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
-  maxZoom:19,keepBuffer:3,updateWhenIdle:true,attribution:'© OpenStreetMap'
- }).addTo(passengerMap);
- primary.on('tileerror',()=>{
-  tileErrors++;
-  if(tileErrors>=2&&!fallbackStarted&&passengerMap){
-   fallbackStarted=true;
-   passengerMap.removeLayer(primary);
-   const fallback=L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',{
-    maxZoom:19,subdomains:'abcd',keepBuffer:3,updateWhenIdle:true,attribution:'© OpenStreetMap © CARTO'
-   }).addTo(passengerMap);
-   fallback.on('tileerror',()=>setPassengerMapStatus('تعذر تحميل خرائط الطرق. تحقق من الإنترنت ثم أعد المحاولة.',true));
-   fallback.on('load',()=>setPassengerMapStatus(''));
-  }
- });
- primary.on('load',()=>setPassengerMapStatus(''));
- L.circleMarker(userLatLng,{radius:9,color:'#fff',weight:2.5,fillColor:'#2563eb',fillOpacity:1}).addTo(passengerMap);
- if(destLatLng)L.circleMarker(destLatLng,{radius:8,color:'#fff',weight:2,fillColor:'#ef4444',fillOpacity:1}).addTo(passengerMap);
- passengerMap.on('click',e=>{
-  destLatLng=[e.latlng.lat,e.latlng.lng];
-  destinationText=e.latlng.lat.toFixed(4)+', '+e.latlng.lng.toFixed(4);
-  const lbl=document.getElementById('destLabelText');
-  if(lbl)lbl.textContent=destinationText;
-  const inp=document.getElementById('destInputField');
-  if(inp)inp.value=destinationText;
-  initPassengerMap();
- });
- setTimeout(()=>passengerMap&&passengerMap.invalidateSize(),250);
+ const el=document.getElementById('passengerMap');if(!el||!window.L)return;
+ if(!passengerMap){
+  passengerMap=L.map(el,{zoomControl:true,attributionControl:false}).setView(userLatLng,12);
+  let fallbackStarted=false,tileErrors=0;
+  const primary=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,keepBuffer:3,updateWhenIdle:true,attribution:'© OpenStreetMap'}).addTo(passengerMap);
+  primary.on('tileerror',()=>{tileErrors++;if(tileErrors>=2&&!fallbackStarted&&passengerMap){fallbackStarted=true;passengerMap.removeLayer(primary);const fallback=L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',{maxZoom:19,subdomains:'abcd',keepBuffer:3,updateWhenIdle:true,attribution:'© OpenStreetMap © CARTO'}).addTo(passengerMap);fallback.on('tileerror',()=>setPassengerMapStatus('تعذر تحميل خرائط الطرق. تحقق من الإنترنت ثم أعد المحاولة.',true));fallback.on('load',()=>setPassengerMapStatus(''))}});
+  primary.on('load',()=>setPassengerMapStatus(''));
+  passengerMap.on('click',e=>setPassengerDestination(e.latlng,''));
+  if(destLatLng)setPassengerDestination(L.latLng(destLatLng[0],destLatLng[1]),destinationText);
+  if(userLatLng)updatePassengerUserMarker(userLatLng);
+  setTimeout(()=>passengerMap&&passengerMap.invalidateSize(),250);
+ }
+ startPassengerLocationWatch();bindPassengerMapSearch();
+}
+function updatePassengerUserMarker(coords){
+ if(!window.L||!passengerMap)return;const point=L.latLng(coords[0],coords[1]);
+ if(passengerUserMarker)passengerUserMarker.setLatLng(point);
+ else passengerUserMarker=L.circleMarker(point,{radius:9,color:'#fff',weight:2.5,fillColor:'#2563eb',fillOpacity:1}).addTo(passengerMap).bindPopup('موقعي الحالي');
+}
+function setPassengerDestination(point,label){
+ if(!passengerMap||!window.L)return;destLatLng=[point.lat,point.lng];
+ if(passengerDestinationMarker)passengerMap.removeLayer(passengerDestinationMarker);
+ const icon=L.divIcon({className:'',iconSize:[28,38],iconAnchor:[14,36],html:'<div style="width:25px;height:25px;background:#dc2626;border:3px solid #fff;border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 2px 7px #0008"><i style="display:block;width:7px;height:7px;background:#fff;border-radius:50%;margin:6px"></i></div>'});
+ passengerDestinationMarker=L.marker(point,{icon}).addTo(passengerMap).bindPopup('الوجهة المحددة').openPopup();
+ destinationText=label||point.lat.toFixed(5)+', '+point.lng.toFixed(5);
+ const lbl=document.getElementById('destLabelText');if(lbl)lbl.textContent=destinationText;
+ const inp=document.getElementById('destInputField');if(inp)inp.value=destinationText;
+}
+function startPassengerLocationWatch(){
+ if(!navigator.geolocation||passengerLocationWatchId!==null)return;
+ passengerLocationWatchId=navigator.geolocation.watchPosition(pos=>{
+  userLatLng=[pos.coords.latitude,pos.coords.longitude];updatePassengerUserMarker(userLatLng);
+  if(!window.passengerFirstLocationCentered&&passengerMap){passengerMap.setView(userLatLng,16,{animate:true});window.passengerFirstLocationCentered=true}
+  const label=document.getElementById('pickupMainLabel');if(label)label.textContent='موقعي الحالي ('+userLatLng[0].toFixed(4)+', '+userLatLng[1].toFixed(4)+')';
+ },err=>{const msg=err.code===1?'اسمح للتطبيق بالوصول إلى الموقع لإظهار الدائرة الزرقاء.':'تعذر تحديث موقعك حالياً.';setPassengerMapStatus(msg)}, {enableHighAccuracy:true,maximumAge:3000,timeout:20000});
+}
+function bindPassengerMapSearch(){
+ const input=document.getElementById('passengerDestinationSearch'),results=document.getElementById('passengerDestinationResults');if(!input||input.dataset.bound==='1')return;input.dataset.bound='1';
+ input.addEventListener('input',()=>{clearTimeout(passengerSearchTimer);const q=input.value.trim();if(q.length<2){results.hidden=true;results.innerHTML='';return}results.hidden=false;results.innerHTML='<div class="map-search-message">جارٍ البحث عن الأماكن…</div>';passengerSearchTimer=setTimeout(()=>searchPassengerPlaces(q),450)});
+ input.addEventListener('keydown',e=>{if(e.key==='Enter'){const first=results.querySelector('button');if(first){e.preventDefault();first.click()}}if(e.key==='Escape')results.hidden=true});
+ document.addEventListener('click',e=>{if(!e.target.closest('.passenger-map-search'))results.hidden=true});
+}
+async function searchPassengerPlaces(q){
+ const input=document.getElementById('passengerDestinationSearch'),results=document.getElementById('passengerDestinationResults');if(!input||input.value.trim()!==q)return;
+ if(passengerSearchController)passengerSearchController.abort();passengerSearchController=new AbortController();
+ try{const r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=7&accept-language=ar&q='+encodeURIComponent(q),{signal:passengerSearchController.signal});if(!r.ok)throw Error('تعذر البحث');const places=await r.json();if(input.value.trim()!==q)return;
+ if(!places.length){results.innerHTML='<div class="map-search-message">لا توجد نتائج لهذا المكان.</div>';return}
+ results.innerHTML=places.map((p,i)=>'<button type="button" data-place="'+i+'"><b>'+escapeHtml(p.name||p.display_name.split(',')[0])+'</b><small>'+escapeHtml(p.display_name)+'</small></button>').join('');
+ results.querySelectorAll('button').forEach((b,i)=>b.addEventListener('click',()=>{const p=places[i],point=L.latLng(Number(p.lat),Number(p.lon));setPassengerDestination(point,p.name||p.display_name.split(',')[0]);passengerMap.setView(point,16,{animate:true});results.hidden=true;input.value=p.name||p.display_name.split(',')[0]}));
+ }catch(e){if(e.name!=='AbortError')results.innerHTML='<div class="map-search-message">تعذر البحث. تحقق من الإنترنت وحاول مجدداً.</div>'}
 }
 function locatePassengerNow(){
- if(!navigator.geolocation){
-  setPassengerMapStatus('خدمة تحديد الموقع غير متاحة على هذا الجهاز.');
-  return;
- }
+ if(!navigator.geolocation){setPassengerMapStatus('خدمة تحديد الموقع غير متاحة على هذا الجهاز.');return}
  setPassengerMapStatus('جارٍ تحديد موقعك…');
- navigator.geolocation.getCurrentPosition(pos=>{
-  userLatLng=[pos.coords.latitude,pos.coords.longitude];
-  pickupText='موقعي الحالي ('+pos.coords.latitude.toFixed(4)+', '+pos.coords.longitude.toFixed(4)+')';
-  const label=document.getElementById('pickupMainLabel');
-  if(label)label.textContent=pickupText;
-  initPassengerMap();
-  if(passengerMap)passengerMap.setView(userLatLng,17,{animate:true});
-  setPassengerMapStatus('');
- },err=>{
-  const message=err.code===1?'اسمح للتطبيق بالوصول إلى الموقع من إعدادات الهاتف.':err.code===2?'تعذر تحديد الموقع. فعّل GPS وحاول مجددًا.':'انتهت مهلة تحديد الموقع. حاول مرة أخرى.';
-  setPassengerMapStatus(message);
- },{enableHighAccuracy:true,maximumAge:5000,timeout:20000});
+ navigator.geolocation.getCurrentPosition(pos=>{userLatLng=[pos.coords.latitude,pos.coords.longitude];if(passengerMap){updatePassengerUserMarker(userLatLng);passengerMap.setView(userLatLng,17,{animate:true})}startPassengerLocationWatch();setPassengerMapStatus('')},err=>{const message=err.code===1?'اسمح للتطبيق بالوصول إلى الموقع من إعدادات الهاتف.':err.code===2?'تعذر تحديد الموقع. فعّل GPS وحاول مجددًا.':'انتهت مهلة تحديد الموقع. حاول مرة أخرى.';setPassengerMapStatus(message)},{enableHighAccuracy:true,maximumAge:3000,timeout:20000});
 }
+function togglePassengerDrawer(open){const d=document.getElementById('passengerDrawer');if(!d)return;const show=Boolean(open);d.classList.toggle('open',show);d.setAttribute('aria-hidden',String(!show));document.body.classList.toggle('mw-drawer-open',show)}
+function passengerDrawerGo(tab){togglePassengerDrawer(false);switchPassengerTab(tab)}
+function renderMapSettingsScreen(){togglePassengerDrawer(false);document.getElementById('passengerBottomNav')?.classList.add('hidden');app.innerHTML='<section class="mw-map-settings"><button type="button" onclick="switchPassengerTab(\'home\');document.getElementById(\'passengerBottomNav\')?.classList.remove(\'hidden\')">← رجوع إلى الخريطة</button><h2>إعدادات الخريطة</h2><p>إعدادات عرض الخريطة وتحديد الموقع.</p><button type="button" onclick="locatePassengerNow()">تحديث موقعي الحالي</button><label><input type="checkbox" checked disabled> تحديث موقعي تلقائياً أثناء استخدام الخريطة</label></section>'}
 
 function openDestinationPrompt(){
  const box=document.getElementById('destEditorBox');
