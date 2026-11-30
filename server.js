@@ -1848,7 +1848,7 @@ app.get('/api/passenger/wallet/transactions', auth, role('passenger'), asyncHand
 app.get('/api/driver/wallet', auth, role('driver'), asyncHandler(async(req,res)=>{
   try{
     const result=await pool.query(
-      `SELECT currency_code,balance,withdrawable_balance,updated_at
+      `SELECT currency_code,balance,withdrawable_balance,commission_debt_balance,updated_at
        FROM mesh_driver_wallet_accounts WHERE driver_id=$1
        ORDER BY currency_code`,[req.user.sub]
     );
