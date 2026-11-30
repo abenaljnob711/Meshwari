@@ -80,6 +80,41 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
         .replaceAll("'public'", "'" + schema + "'");
       await admin.query(sql);
     }
+
+    // Verify the full migration chain actually enabled RLS on sensitive tables.
+    const protectedTables = [
+      'mesh_identity_documents',
+      'mesh_r2_deletion_queue',
+      'mesh_driver_wallet_accounts',
+      'mesh_passenger_wallet_accounts',
+      'mesh_trip_financial_ledger',
+      'mesh_wallet_funding_requests'
+    ];
+    const rls = await admin.query(
+      `SELECT c.relname,c.relrowsecurity
+       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+       WHERE n.nspname=$1 AND c.relname=ANY($2::text[])`,
+      [schema, protectedTables]
+    );
+    assert.equal(rls.rowCount, protectedTables.length, 'Every protected table must exist after migrations');
+    for (const table of rls.rows) {
+      assert.equal(table.relrowsecurity, true, `RLS must be enabled on ${table.relname}`);
+    }
+
+    // Verify required lookup indexes are present after the migration chain.
+    const expectedIndexes = [
+      'mesh_pretrip_chat_messages_sender_id_idx',
+      'mesh_pretrip_chats_converted_trip_id_idx',
+      'mesh_trip_messages_sender_id_idx',
+      'mesh_trips_passenger_id_idx',
+      'transactions_log_passenger_id_idx',
+      'mesh_trip_financial_ledger_trip_idx'
+    ];
+    const indexes = await admin.query(
+      `SELECT indexname FROM pg_indexes WHERE schemaname=$1 AND indexname=ANY($2::text[])`,
+      [schema, expectedIndexes]
+    );
+    assert.equal(indexes.rowCount, expectedIndexes.length, 'All required indexes must be created');
     await admin.query(`
       CREATE TABLE mesh_audit_logs (
         id BIGSERIAL PRIMARY KEY, actor_id BIGINT, action VARCHAR(100) NOT NULL,
