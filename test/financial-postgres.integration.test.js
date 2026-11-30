@@ -66,6 +66,16 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
       'utf8'
     ).replaceAll('public.', schema + '.');
     await admin.query(fundingRequestMigration);
+    const immutabilityMigration = fs.readFileSync(
+      path.join(__dirname, '../supabase/migrations/20261129220111_protect_financial_history_immutability.sql'),
+      'utf8'
+    ).replaceAll('public.', schema + '.');
+    await admin.query(immutabilityMigration);
+    const walletInvariantMigration = fs.readFileSync(
+      path.join(__dirname, '../supabase/migrations/20261130090000_enforce_wallet_balance_invariants.sql'),
+      'utf8'
+    ).replaceAll('public.', schema + '.');
+    await admin.query(walletInvariantMigration);
     await admin.query(`
       CREATE TABLE mesh_audit_logs (
         id BIGSERIAL PRIMARY KEY, actor_id BIGINT, action VARCHAR(100) NOT NULL,
@@ -93,6 +103,30 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
       `INSERT INTO ${schema}.mesh_passenger_wallet_accounts(passenger_id,currency_code,balance)
        VALUES(9,'YER',0)`
     );
+    // Database-level checks must reject invalid wallet balances.
+    await admin.query('SAVEPOINT wallet_constraint_test');
+    await assert.rejects(
+      admin.query(`UPDATE ${schema}.mesh_driver_wallet_accounts SET withdrawable_balance=balance+1 WHERE driver_id=9 AND currency_code='YER'`),
+      /mesh_driver_wallet_accounts_withdrawable_lte_balance/
+    );
+    await admin.query('ROLLBACK TO SAVEPOINT wallet_constraint_test');
+    await admin.query('RELEASE SAVEPOINT wallet_constraint_test');
+    await admin.query('SAVEPOINT passenger_balance_constraint_test');
+    await assert.rejects(
+      admin.query(`UPDATE ${schema}.mesh_passenger_wallet_accounts SET balance=-1 WHERE passenger_id=9 AND currency_code='YER'`),
+      /mesh_passenger_wallet_accounts_balance_nonnegative/
+    );
+    await admin.query('ROLLBACK TO SAVEPOINT passenger_balance_constraint_test');
+    await admin.query('RELEASE SAVEPOINT passenger_balance_constraint_test');
+
+    await admin.query('SAVEPOINT ledger_immutability_test');
+    await assert.rejects(
+      admin.query(`UPDATE ${schema}.mesh_trip_financial_ledger SET amount=amount+1 WHERE trip_id=71`),
+      /Financial history is immutable/
+    );
+    await admin.query('ROLLBACK TO SAVEPOINT ledger_immutability_test');
+    await admin.query('RELEASE SAVEPOINT ledger_immutability_test');
+
     await admin.query(
       `INSERT INTO ${schema}.mesh_wallet_funding_requests
        (id,account_id,account_role,request_type,amount,currency_code,reference_key)
