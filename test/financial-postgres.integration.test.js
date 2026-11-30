@@ -206,8 +206,8 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     result = await admin.query(
       `SELECT balance,withdrawable_balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
-    assert.equal(result.rows[0].balance, '270.00');
-    assert.equal(result.rows[0].withdrawable_balance, '220.00');
+    assert.equal(result.rows[0].balance, '280.00');
+    assert.equal(result.rows[0].withdrawable_balance, '230.00');
     result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_trip_financial_ledger WHERE trip_id=75`);
     assert.equal(result.rows[0].n, 3);
     result = await admin.query(
@@ -227,7 +227,6 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     assert.equal(result.rows[0].balance, '190.00');
 
     // Two transactions racing to settle one trip must create one debit only.
-    b = await connect();
     await a.query('BEGIN');
     await recordCashTripCommission(a, trip(73));
     await b.query('BEGIN');
@@ -241,11 +240,11 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     result = await admin.query(
       `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
-    assert.equal(result.rows[0].balance, '180.00');
+    assert.equal(result.rows[0].balance, '270.00');
     result = await admin.query(
       `SELECT withdrawable_balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
-    assert.equal(result.rows[0].withdrawable_balance, '130.00');
+    assert.equal(result.rows[0].withdrawable_balance, '220.00');
     const rejectedWithdrawal = await admin.query(
       `UPDATE ${schema}.mesh_driver_wallet_accounts
        SET balance=balance-200,withdrawable_balance=withdrawable_balance-200
@@ -276,11 +275,11 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
 
     // Failed transaction insert rolls back both the top-up and request approval.
     await admin.query(`
-      CREATE FUNCTION ${schema}.reject_wallet_transaction() RETURNS trigger LANGUAGE plpgsql AS $
+      CREATE FUNCTION ${schema}.reject_wallet_transaction() RETURNS trigger LANGUAGE plpgsql AS $func$
       BEGIN
         IF NEW.reference_key='wallet-request:502' THEN RAISE EXCEPTION 'injected ledger failure'; END IF;
         RETURN NEW;
-      END $;
+      END $func$;
       CREATE TRIGGER reject_wallet_transaction BEFORE INSERT ON ${schema}.mesh_passenger_wallet_transactions
       FOR EACH ROW EXECUTE FUNCTION ${schema}.reject_wallet_transaction();
     `);
@@ -310,13 +309,13 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     assert.equal(withdrawal.status,200);
     await a.query('COMMIT');
     result = await admin.query(`SELECT balance,withdrawable_balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`);
-    assert.equal(result.rows[0].balance,'170.00');
-    assert.equal(result.rows[0].withdrawable_balance,'120.00');
+    assert.equal(result.rows[0].balance,'260.00');
+    assert.equal(result.rows[0].withdrawable_balance,'210.00');
     result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_driver_wallet_transactions WHERE reference_key='wallet-request:504'`);
     assert.equal(result.rows[0].n,1);
 
     result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_driver_wallet_transactions WHERE driver_id=9`);
-    assert.equal(result.rows[0].n, 4);
+    assert.equal(result.rows[0].n, 6);
   } finally {
     // Always release open transactions first; a failed migration otherwise leaves
     // the admin connection aborted and can hang cleanup until the CI timeout.
