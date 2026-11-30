@@ -76,6 +76,11 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
       'utf8'
     ).replaceAll('public.', schema + '.');
     await admin.query(walletInvariantMigration);
+    const commissionLiabilityMigration = fs.readFileSync(
+      path.join(__dirname, '../supabase/migrations/20261130100000_separate_cash_commission_liabilities.sql'),
+      'utf8'
+    ).replaceAll('public.', schema + '.');
+    await admin.query(commissionLiabilityMigration);
     await admin.query(`
       CREATE TABLE mesh_audit_logs (
         id BIGSERIAL PRIMARY KEY, actor_id BIGINT, action VARCHAR(100) NOT NULL,
@@ -144,11 +149,11 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     let result = await admin.query(
       `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
-    assert.equal(result.rows[0].balance, '90.00');
+    assert.equal(result.rows[0].balance, '100.00');
     result = await admin.query(
       `SELECT withdrawable_balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
-    assert.equal(result.rows[0].withdrawable_balance, '40.00');
+    assert.equal(result.rows[0].withdrawable_balance, '50.00');
     result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_trip_financial_ledger WHERE trip_id=71`);
     assert.equal(result.rows[0].n, 1);
     await admin.query('BEGIN');
@@ -286,11 +291,11 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     result = await admin.query(
       `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
-    assert.equal(result.rows[0].balance, '270.00');
+    assert.equal(result.rows[0].balance, '280.00');
     result = await admin.query(
       `SELECT withdrawable_balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
-    assert.equal(result.rows[0].withdrawable_balance, '220.00');
+    assert.equal(result.rows[0].withdrawable_balance, '230.00');
     const rejectedWithdrawal = await admin.query(
       `UPDATE ${schema}.mesh_driver_wallet_accounts
        SET balance=balance-300,withdrawable_balance=withdrawable_balance-300
@@ -355,8 +360,8 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     assert.equal(withdrawal.status,200);
     await a.query('COMMIT');
     result = await admin.query(`SELECT balance,withdrawable_balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`);
-    assert.equal(result.rows[0].balance,'260.00');
-    assert.equal(result.rows[0].withdrawable_balance,'210.00');
+    assert.equal(result.rows[0].balance,'270.00');
+    assert.equal(result.rows[0].withdrawable_balance,'220.00');
     result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_driver_wallet_transactions WHERE reference_key='wallet-request:504'`);
     assert.equal(result.rows[0].n,1);
 
