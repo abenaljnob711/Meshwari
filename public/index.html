@@ -156,7 +156,7 @@ main#app{padding:0 10px 12px;flex:1}
 .mw-app-drawer button{width:100%;min-height:52px;margin:5px 0;padding:12px 16px;text-align:right;background:var(--card);color:var(--fg);border:1px solid var(--border);border-radius:14px;font-weight:800}
 .mw-app-drawer-head button{width:46px;min-height:42px;text-align:center}
 .mw-app-drawer .mw-drawer-back{margin-top:auto}
-body.mw-drawer-open{overflow:hidden}.passenger-page-back{display:block;width:100%;min-height:48px;margin:8px 0 14px;padding:11px 14px;text-align:right;background:var(--card);color:var(--fg);border:1px solid var(--border);border-radius:12px;font-weight:800}.mw-map-settings{min-height:100dvh;padding:20px;background:var(--bg);color:var(--fg)}
+body.mw-drawer-open{overflow:hidden}.passenger-page-back{position:fixed;z-index:3500;top:12px;right:12px;left:12px;display:block;width:auto;min-height:48px;margin:8px 0 14px;padding:11px 14px;text-align:right;background:var(--card);color:var(--fg);border:1px solid var(--border);border-radius:12px;font-weight:800}.mw-map-settings{min-height:100dvh;padding:20px;background:var(--bg);color:var(--fg)}
 .mw-map-settings button{padding:12px 16px;border-radius:12px;background:#00c853;color:white;margin:10px 0}
 .mw-map-settings label{display:block;margin-top:18px}
 @media(max-width:600px){#passengerMap,.map-box-wrap{height:calc(100dvh - 8px)!important}}
@@ -490,7 +490,6 @@ function initPassengerMap(){
   primary.on('load',()=>setPassengerMapStatus(''));
   passengerMap.on('click',e=>setPassengerDestination(e.latlng,''));
   if(destLatLng)setPassengerDestination(L.latLng(destLatLng[0],destLatLng[1]),destinationText);
-  if(userLatLng)updatePassengerUserMarker(userLatLng);
   setTimeout(()=>passengerMap&&passengerMap.invalidateSize(),250);
  }
  startPassengerLocationWatch();bindPassengerMapSearch();
@@ -538,9 +537,9 @@ function locatePassengerNow(){
  navigator.geolocation.getCurrentPosition(pos=>{userLatLng=[pos.coords.latitude,pos.coords.longitude];if(passengerMap){updatePassengerUserMarker(userLatLng);passengerMap.setView(userLatLng,17,{animate:true})}startPassengerLocationWatch();setPassengerMapStatus('')},err=>{const message=err.code===1?'اسمح للتطبيق بالوصول إلى الموقع من إعدادات الهاتف.':err.code===2?'تعذر تحديد الموقع. فعّل GPS وحاول مجددًا.':'انتهت مهلة تحديد الموقع. حاول مرة أخرى.';setPassengerMapStatus(message)},{enableHighAccuracy:true,maximumAge:3000,timeout:20000});
 }
 function togglePassengerDrawer(open){const d=document.getElementById('passengerDrawer');if(!d)return;const show=Boolean(open);d.classList.toggle('open',show);d.setAttribute('aria-hidden',String(!show));document.body.classList.toggle('mw-drawer-open',show)}
-function passengerDrawerGo(tab){togglePassengerDrawer(false);document.getElementById('passengerBottomNav')?.classList.add('hidden');switchPassengerTab(tab);const main=document.getElementById('app');if(main&&!main.querySelector('.passenger-page-back')){const back=document.createElement('button');back.type='button';back.className='passenger-page-back';back.textContent='← رجوع إلى الخريطة';back.onclick=passengerReturnToMap;main.prepend(back)}}
-function passengerReturnToMap(){document.getElementById('passengerBottomNav')?.classList.remove('hidden');switchPassengerTab('home');}
-function renderMapSettingsScreen(){togglePassengerDrawer(false);document.getElementById('passengerBottomNav')?.classList.add('hidden');app.innerHTML='<section class="mw-map-settings"><button type="button" onclick="passengerReturnToMap()">← رجوع إلى الخريطة</button><h2>إعدادات الخريطة</h2><p>إعدادات عرض الخريطة وتحديد الموقع.</p><button type="button" onclick="locatePassengerNow()">تحديث موقعي الحالي</button><label><input type="checkbox" checked disabled> تحديث موقعي تلقائياً أثناء استخدام الخريطة</label></section>'}
+function passengerDrawerGo(tab){togglePassengerDrawer(false);document.getElementById('passengerBottomNav')?.classList.add('hidden');document.body.classList.add('mw-passenger-subpage');let back=document.getElementById('passengerPageBack');if(!back){back=document.createElement('button');back.id='passengerPageBack';back.type='button';back.className='passenger-page-back';back.textContent='← رجوع إلى الخريطة';back.onclick=passengerReturnToMap;document.body.appendChild(back)}back.hidden=false;switchPassengerTab(tab)}
+function passengerReturnToMap(){document.getElementById('passengerPageBack')?.setAttribute('hidden','');document.body.classList.remove('mw-passenger-subpage');document.getElementById('passengerBottomNav')?.classList.remove('hidden');switchPassengerTab('home')}
+function renderMapSettingsScreen(){togglePassengerDrawer(false);document.getElementById('passengerPageBack')?.setAttribute('hidden','');document.body.classList.remove('mw-passenger-subpage');document.getElementById('passengerBottomNav')?.classList.add('hidden');app.innerHTML='<section class="mw-map-settings"><button type="button" onclick="passengerReturnToMap()">← رجوع إلى الخريطة</button><h2>إعدادات الخريطة</h2><p>إعدادات عرض الخريطة وتحديد الموقع.</p><button type="button" onclick="locatePassengerNow()">تحديث موقعي الحالي</button><label><input type="checkbox" checked disabled> تحديث موقعي تلقائياً أثناء استخدام الخريطة</label></section>'}
 
 function openDestinationPrompt(){
  const box=document.getElementById('destEditorBox');
