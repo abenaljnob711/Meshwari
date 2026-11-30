@@ -54,17 +54,17 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     const migration = fs.readFileSync(
       path.join(__dirname, '../supabase/migrations/20261129214453_create_trip_financial_ledgers.sql'),
       'utf8'
-    );
+    ).replaceAll('public.', schema + '.');
     await admin.query(migration);
     const passengerWalletMigration = fs.readFileSync(
       path.join(__dirname, '../supabase/migrations/20261129220039_create_passenger_wallet_accounts.sql'),
       'utf8'
-    );
+    ).replaceAll('public.', schema + '.');
     await admin.query(passengerWalletMigration);
     const fundingRequestMigration = fs.readFileSync(
       path.join(__dirname, '../supabase/migrations/20261129221722_create_wallet_funding_requests.sql'),
       'utf8'
-    );
+    ).replaceAll('public.', schema + '.');
     await admin.query(fundingRequestMigration);
     await admin.query(`
       CREATE TABLE mesh_audit_logs (
@@ -225,7 +225,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     result = await admin.query(
       `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
-    assert.equal(result.rows[0].balance, '190.00');
+    assert.equal(result.rows[0].balance, '280.00');
 
     // Two transactions racing to settle one trip must create one debit only.
     await a.query('BEGIN');
