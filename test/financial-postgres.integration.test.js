@@ -70,7 +70,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     let result = await admin.query(
       `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
-    assert.equal(result.rows[0].balance, '190.00');
+    assert.equal(result.rows[0].balance, '90.00');
     result = await admin.query(
       `SELECT withdrawable_balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
@@ -122,7 +122,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     result = await admin.query(
       `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
-    assert.equal(result.rows[0].balance, '90.00');
+    assert.equal(result.rows[0].balance, '190.00');
 
     // Two transactions racing to settle one trip must create one debit only.
     b = await connect();
@@ -140,6 +140,10 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
       `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
     assert.equal(result.rows[0].balance, '180.00');
+    result = await admin.query(
+      `SELECT withdrawable_balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
+    );
+    assert.equal(result.rows[0].withdrawable_balance, '130.00');
     result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_driver_wallet_transactions WHERE driver_id=9`);
     assert.equal(result.rows[0].n, 4);
   } finally {
