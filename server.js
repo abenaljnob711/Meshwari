@@ -178,6 +178,7 @@ const adminPermissionForRequest = req => {
   if (path === '/admin/whatsapp/settings') return 'manage_whatsapp_settings';
   if (path === '/admin/whatsapp/test') return 'manage_whatsapp_settings';
   if (path === '/admin/financial-settings' || path.startsWith('/admin/financial-wallets') || path.startsWith('/admin/wallet-funding-requests')) return 'manage_finance';
+  if (/^\/admin\/trips\/\d+\/commission-payment$/.test(path) && method === 'PATCH') return 'manage_finance';
   if (path === '/driver/wallet') return 'manage_finance';
   if (path === '/admin/accounts' && method === 'GET') return 'issue_otp';
   if (path === '/admin/otp-eligible-accounts') return 'issue_otp';
