@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'lib/record-cash-trip-commission.js'
+      - 'lib/record-cash-trip-commission.test.js'
       - 'lib/trip-settlement-plan.js'
       - 'supabase/migrations/**'
       - 'test/financial-postgres.integration.test.js'
