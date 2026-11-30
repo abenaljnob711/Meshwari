@@ -26,6 +26,7 @@ jobs:
   postgres-integration:
     name: PostgreSQL settlement integration
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     services:
       postgres:
         image: postgres:16
