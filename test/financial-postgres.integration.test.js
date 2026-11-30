@@ -140,6 +140,23 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     assert.equal(result.rows[0].balance, '190.00');
     assert.equal(result.rows[0].withdrawable_balance, '140.00');
 
+    // Replaying electronic settlement must not credit the driver or duplicate the payout.
+    await a.query('BEGIN');
+    const repeatedElectronicSettlement = await recordTripPayment(a, electronicTrip);
+    await a.query('COMMIT');
+    assert.equal(repeatedElectronicSettlement.alreadySettled, false);
+    result = await admin.query(
+      `SELECT balance,withdrawable_balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
+    );
+    assert.equal(result.rows[0].balance, '190.00');
+    assert.equal(result.rows[0].withdrawable_balance, '140.00');
+    result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_trip_financial_ledger WHERE trip_id=74`);
+    assert.equal(result.rows[0].n, 3);
+    result = await admin.query(
+      `SELECT count(*)::int AS n FROM ${schema}.mesh_driver_wallet_transactions WHERE reference_key='trip:74:driver-payout'`
+    );
+    assert.equal(result.rows[0].n, 1);
+
     // A failed outer transaction must undo ledger, wallet and transaction writes together.
     await a.query('BEGIN');
     await recordCashTripCommission(a, trip(72));
