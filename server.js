@@ -90,6 +90,13 @@ const registrationLimiter = rateLimit({
   store: new PgRateLimitStore(pool, 'registration'),
   message: { error: 'تم تجاوز عدد طلبات التسجيل. حاول لاحقاً' }
 });
+const walletFundingRequestLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, limit: 5,
+  standardHeaders: true, legacyHeaders: false,
+  store: new PgRateLimitStore(pool, 'wallet-funding-request'),
+  keyGenerator: req => `${req.user.role}:${req.user.sub}`,
+  message: { error: 'تجاوزت الحد المسموح لطلبات المحفظة. حاول لاحقاً' }
+});
 const usedAdminUnlockChallenges = new Map();
 const adminRecoveryLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, limit: 5,
@@ -1866,7 +1873,7 @@ app.get('/api/driver/wallet/transactions', auth, role('driver'), asyncHandler(as
 }));
 
 /* Wallet cash top-up and withdrawal requests; actual movement happens only after admin review. */
-app.post('/api/wallet/funding-requests',auth,asyncHandler(async(req,res)=>{
+app.post('/api/wallet/funding-requests',auth,walletFundingRequestLimiter,asyncHandler(async(req,res)=>{
   if(!['passenger','driver'].includes(req.user.role))return res.status(403).json({error:'غير مسموح'});
   const requestType=clean(req.body?.requestType,20);
   const amountRaw=String(req.body?.amount??'').trim();
