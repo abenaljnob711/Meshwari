@@ -50,6 +50,12 @@ app.use((req, res, next) => {
 
 const origins = (process.env.ALLOWED_ORIGINS || '')
   .split(',').map(x => x.trim()).filter(Boolean);
+// Production must fail closed: an empty allowlist previously allowed every browser origin.
+// Configure explicit comma-separated HTTPS origins before deploying this branch.
+if (process.env.NODE_ENV === 'production' && origins.length === 0) {
+  console.error('ALLOWED_ORIGINS must contain an explicit production origin allowlist.');
+  process.exit(1);
+}
 // Capacitor Android WebViews use this local origin with androidScheme=https.
 const nativeAppOrigins = new Set(['https://localhost', 'capacitor://localhost']);
 
