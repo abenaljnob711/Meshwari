@@ -156,6 +156,11 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
       `SELECT count(*)::int AS n FROM ${schema}.mesh_driver_wallet_transactions WHERE reference_key='trip:74:driver-payout'`
     );
     assert.equal(result.rows[0].n, 1);
+    const settledElectronicReplay = await recordTripPayment(a, {
+      ...electronicTrip,
+      settlement_recorded_at: new Date()
+    });
+    assert.equal(settledElectronicReplay.alreadySettled, true);
 
     // A failed outer transaction must undo ledger, wallet and transaction writes together.
     await a.query('BEGIN');
