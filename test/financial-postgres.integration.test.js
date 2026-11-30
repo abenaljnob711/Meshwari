@@ -225,8 +225,9 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
 
     // Cash collection settles the previously recorded commission debt exactly once.
     await a.query('BEGIN');
-    await recordTripPayment(a, trip(71));
+    const repeatedCashFare = await recordTripPayment(a, trip(71));
     await a.query('COMMIT');
+    assert.equal(repeatedCashFare.alreadySettled, true);
     result = await admin.query(
       `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
