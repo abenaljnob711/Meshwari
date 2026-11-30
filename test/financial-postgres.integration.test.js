@@ -51,7 +51,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
       );
     `);
     const migration = fs.readFileSync(
-      path.join(__dirname, '../supabase/migrations/20261129180000_create_trip_financial_ledgers.sql'),
+      path.join(__dirname, '../supabase/migrations/20261129214453_create_trip_financial_ledgers.sql'),
       'utf8'
     );
     await admin.query(migration);
@@ -144,7 +144,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     await a.query('BEGIN');
     const repeatedElectronicSettlement = await recordTripPayment(a, electronicTrip);
     await a.query('COMMIT');
-    assert.equal(repeatedElectronicSettlement.alreadySettled, false);
+    assert.equal(repeatedElectronicSettlement.alreadySettled, true);
     result = await admin.query(
       `SELECT balance,withdrawable_balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
