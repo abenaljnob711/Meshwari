@@ -232,7 +232,27 @@ footer {
 @keyframes mwSplashSpin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){#meshwariSplash .mw-splash-spinner{animation-duration:1.8s}#meshwariSplash{transition:none}}
 </style>
-</head>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style id="mw-driver-map-drawer">
+.driver-map-wrap{position:relative;width:calc(100% + 32px);height:70dvh;min-height:460px;margin:-16px -16px 16px;background:var(--panel2);overflow:hidden}
+#driverMap{height:100%;width:100%;z-index:1}
+.driver-map-search{position:absolute;z-index:700;top:12px;left:12px;right:12px;max-width:650px;margin:auto}
+.driver-map-search input{width:100%;height:50px;padding:10px 15px;border:1px solid var(--border);border-radius:14px;background:#fff;color:#172a38;box-shadow:0 3px 14px #0004;font-size:15px}
+#driverDestinationResults{position:absolute;top:56px;left:0;right:0;max-height:40dvh;overflow:auto;background:#fff;color:#172a38;border-radius:12px;box-shadow:0 8px 24px #0004}
+#driverDestinationResults button{display:block;width:100%;padding:11px 14px;text-align:right;background:#fff;color:#172a38;border:0;border-bottom:1px solid #e5e7eb}
+#driverDestinationResults small,#driverDestinationResults b{display:block}#driverDestinationResults small{font-size:11px;color:#64748b;margin-top:4px}
+.driver-map-status{position:absolute;z-index:650;bottom:12px;right:12px;padding:7px 10px;background:#fff;color:#172a38;border-radius:10px;font-size:12px}
+.driver-map-locate{position:absolute;z-index:650;bottom:12px;left:12px;padding:10px 14px;background:#2563eb;color:#fff;border:0;border-radius:12px;font-weight:800}
+.driver-drawer{position:fixed;inset:0;z-index:3000;display:none;flex-direction:column;padding:18px;background:var(--bg);color:var(--text);overflow:auto}
+.driver-drawer.open{display:flex}.driver-drawer-head{display:flex;align-items:center;justify-content:space-between;padding:12px 0 24px;font-size:20px}
+.driver-drawer button{width:100%;min-height:52px;margin:5px 0;padding:12px 16px;text-align:right;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:14px;font-weight:800}
+.driver-drawer-head button{width:46px;text-align:center}.driver-drawer .driver-drawer-back{margin-top:auto}
+body.driver-drawer-open{overflow:hidden}
+.driver-map-settings{position:fixed;inset:0;z-index:2500;overflow:auto;padding:20px;background:var(--bg);color:var(--text)}
+.driver-map-settings button{padding:12px 16px;margin:10px 0;border-radius:12px;background:var(--primary);color:#06251d;border:0}
+.screen.active{min-height:calc(100dvh - 130px)}
+@media(max-width:600px){.driver-map-wrap{height:calc(100dvh - 155px);min-height:430px;width:calc(100% + 32px);margin:-16px -16px 14px}}
+</style></head>
 
 <body>
 
@@ -261,7 +281,7 @@ footer {
     <span id="brandTitle">مشواري</span>
     <small id="brandSubtitle">بوابة السائق</small>
   </div>
-  <div style="display:flex;gap:8px;align-items:center"><button class="icon-btn" type="button" onclick="refreshMeshwariPage(this)" aria-label="تحديث الصفحة" title="تحديث الصفحة">↻</button><button class="icon-btn" onclick="showScreen('settings')">☰</button></div>
+  <div style="display:flex;gap:8px;align-items:center"><button class="icon-btn" type="button" onclick="refreshMeshwariPage(this)" aria-label="تحديث الصفحة" title="تحديث الصفحة">↻</button><button class="icon-btn" type="button" onclick="toggleDriverDrawer(true)" aria-label="القائمة">☰</button></div>
 </header>
 
 <main>
@@ -269,6 +289,7 @@ footer {
 
   <!-- الصفحة الرئيسية -->
   <section id="homeScreen" class="screen active">
+    <div class="driver-map-wrap"><div class="driver-map-search" dir="rtl"><input id="driverDestinationSearch" type="search" placeholder="البحث عن الوجهة" autocomplete="off"><div id="driverDestinationResults" hidden></div></div><div id="driverMap" role="application" aria-label="خريطة السائق"></div><div id="driverMapStatus" class="driver-map-status" aria-live="polite"></div><button type="button" class="driver-map-locate" onclick="locateDriverMap()">موقعي الحالي</button></div>
     <div class="card">
       <div class="muted small" data-i18n="welcome">مرحبًا بك</div>
       <div class="driver-name" id="driverName">السائق</div>
@@ -397,14 +418,15 @@ footer {
   <button class="nav-btn" data-screen="services" onclick="showScreen('services')">
     <strong>▦</strong><span data-i18n="services">الخدمات</span>
   </button>
-  <button class="nav-btn" data-screen="settings" onclick="showScreen('settings')">
-    <strong>⚙</strong><span data-i18n="settings">الإعدادات</span>
+  <button class="nav-btn" type="button" onclick="toggleDriverDrawer(true)">
+    <strong>☰</strong><span>القائمة</span>
   </button>
 </nav>
-
+<div id="driverDrawer" class="driver-drawer" aria-hidden="true"><div class="driver-drawer-head"><b>مشواري</b><button type="button" onclick="toggleDriverDrawer(false)">✕</button></div><button onclick="driverDrawerGo('home')">الرئيسية والخريطة</button><button onclick="driverDrawerGo('trips')">الرحلات</button><button onclick="driverDrawerGo('services')">الخدمات</button><button onclick="driverDrawerGo('settings')">الإعدادات</button><button onclick="showDriverMapSettings()">إعدادات الخريطة</button><button class="driver-drawer-back" onclick="toggleDriverDrawer(false)">رجوع إلى الخريطة</button></div>
 <footer>Meshwari · مشواري</footer>
 </div>
 
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 'use strict';
 
@@ -647,7 +669,26 @@ function updateThemeButton() {
   button.textContent = isLight ? t('light') : t('dark');
 }
 
+let driverMapInstance=null,driverMapUserMarker=null,driverMapDestinationMarker=null,driverMapWatchId=null,driverMapSearchTimer=null,driverMapSearchAbort=null;
+function initDriverMap(){
+ const el=document.getElementById('driverMap');if(!el||!window.L)return;
+ if(!driverMapInstance){driverMapInstance=L.map(el,{zoomControl:true,attributionControl:false}).setView([14.5425,49.1242],13);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(driverMapInstance);driverMapInstance.on('click',e=>setDriverMapDestination(e.latlng));setTimeout(()=>driverMapInstance&&driverMapInstance.invalidateSize(),180)}
+ startDriverMapLocation();bindDriverMapSearch();
+}
+function setDriverMapLocation(lat,lng){if(!driverMapInstance||!window.L)return;const p=L.latLng(lat,lng);if(driverMapUserMarker)driverMapUserMarker.setLatLng(p);else driverMapUserMarker=L.circleMarker(p,{radius:9,color:'#fff',weight:3,fillColor:'#2563eb',fillOpacity:1}).addTo(driverMapInstance).bindPopup('موقعي الحالي');if(!window.driverMapCentered){driverMapInstance.setView(p,16,{animate:true});window.driverMapCentered=true}const st=document.getElementById('driverMapStatus');if(st)st.textContent='تم تحديث موقعك'}
+function startDriverMapLocation(){if(!navigator.geolocation){const st=document.getElementById('driverMapStatus');if(st)st.textContent='خدمة الموقع غير متاحة';return}if(driverMapWatchId!==null)return;driverMapWatchId=navigator.geolocation.watchPosition(p=>setDriverMapLocation(p.coords.latitude,p.coords.longitude),e=>{const st=document.getElementById('driverMapStatus');if(st)st.textContent=e.code===1?'اسمح بالوصول إلى الموقع':'تعذر تحديد الموقع حالياً'},{enableHighAccuracy:true,maximumAge:3000,timeout:20000})}
+function locateDriverMap(){if(!navigator.geolocation)return;navigator.geolocation.getCurrentPosition(p=>{setDriverMapLocation(p.coords.latitude,p.coords.longitude);driverMapInstance?.setView([p.coords.latitude,p.coords.longitude],17,{animate:true})},()=>{const st=document.getElementById('driverMapStatus');if(st)st.textContent='تعذر تحديد موقعك. تحقق من GPS.'},{enableHighAccuracy:true,maximumAge:0,timeout:20000})}
+function setDriverMapDestination(point){if(!driverMapInstance||!window.L)return;if(driverMapDestinationMarker)driverMapInstance.removeLayer(driverMapDestinationMarker);const icon=L.divIcon({className:'',iconSize:[28,38],iconAnchor:[14,36],html:'<div style="width:25px;height:25px;background:#dc2626;border:3px solid #fff;border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 2px 7px #0008"><i style="display:block;width:7px;height:7px;background:#fff;border-radius:50%;margin:6px"></i></div>'});driverMapDestinationMarker=L.marker(point,{icon}).addTo(driverMapInstance).bindPopup('الوجهة المحددة').openPopup()}
+function bindDriverMapSearch(){const input=document.getElementById('driverDestinationSearch'),results=document.getElementById('driverDestinationResults');if(!input||input.dataset.bound==='1')return;input.dataset.bound='1';input.addEventListener('input',()=>{clearTimeout(driverMapSearchTimer);const q=input.value.trim();if(q.length<2){results.hidden=true;results.innerHTML='';return}results.hidden=false;results.innerHTML='<div style="padding:14px">جارٍ البحث عن الأماكن…</div>';driverMapSearchTimer=setTimeout(()=>searchDriverPlaces(q),450)});input.addEventListener('keydown',e=>{if(e.key==='Enter'){const b=results.querySelector('button');if(b){e.preventDefault();b.click()}}if(e.key==='Escape')results.hidden=true});document.addEventListener('click',e=>{if(!e.target.closest('.driver-map-search'))results.hidden=true})}
+async function searchDriverPlaces(q){const input=document.getElementById('driverDestinationSearch'),results=document.getElementById('driverDestinationResults');if(!input||input.value.trim()!==q)return;if(driverMapSearchAbort)driverMapSearchAbort.abort();driverMapSearchAbort=new AbortController();try{const r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=7&accept-language=ar&q='+encodeURIComponent(q),{signal:driverMapSearchAbort.signal});if(!r.ok)throw Error('search failed');const places=await r.json();if(input.value.trim()!==q)return;if(!places.length){results.innerHTML='<div style="padding:14px">لا توجد نتائج لهذا المكان.</div>';return}results.innerHTML=places.map(p=>'<button type="button"><b>'+escapeDriverText(p.name||p.display_name.split(',')[0])+'</b><small>'+escapeDriverText(p.display_name)+'</small></button>').join('');results.querySelectorAll('button').forEach((b,i)=>b.addEventListener('click',()=>{const p=places[i],point=L.latLng(Number(p.lat),Number(p.lon));setDriverMapDestination(point);driverMapInstance.setView(point,16,{animate:true});results.hidden=true;input.value=p.name||p.display_name.split(',')[0]}))}catch(e){if(e.name!=='AbortError')results.innerHTML='<div style="padding:14px">تعذر البحث. تحقق من الإنترنت وحاول مجدداً.</div>'}}
+function escapeDriverText(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function toggleDriverDrawer(open){const d=document.getElementById('driverDrawer');if(!d)return;const show=Boolean(open);d.classList.toggle('open',show);d.setAttribute('aria-hidden',String(!show));document.body.classList.toggle('driver-drawer-open',show)}
+function driverDrawerGo(name){toggleDriverDrawer(false);showScreen(name)}
+function showDriverMapSettings(){toggleDriverDrawer(false);document.querySelectorAll('.screen').forEach(x=>x.classList.remove('active'));document.querySelector('.bottom-nav')?.classList.add('hidden');let p=document.getElementById('driverMapSettings');if(!p){p=document.createElement('section');p.id='driverMapSettings';p.className='driver-map-settings';p.innerHTML='<button type="button" onclick="closeDriverMapSettings()">← رجوع إلى الخريطة</button><h2>إعدادات الخريطة</h2><p>إعدادات تحديد الموقع وعرض الخريطة.</p><button type="button" onclick="locateDriverMap()">تحديث موقعي الحالي</button><p><label><input type="checkbox" checked disabled> تحديث موقعي تلقائياً أثناء استخدام الخريطة</label></p>';document.querySelector('.app').appendChild(p)}p.hidden=false}
+function closeDriverMapSettings(){const p=document.getElementById('driverMapSettings');if(p)p.hidden=true;document.querySelector('.bottom-nav')?.classList.remove('hidden');showScreen('home')}
 function showScreen(name) {
+  document.querySelector('.bottom-nav')?.classList.remove('hidden');
+  document.getElementById('driverMapSettings')?.setAttribute('hidden','');
   document.querySelectorAll('.screen').forEach(screen => {
     screen.classList.remove('active');
   });
@@ -663,6 +704,7 @@ function showScreen(name) {
   });
 
   clearError();
+  if(name==='home')setTimeout(initDriverMap,80);
 }
 
 function showInfo(type) {
