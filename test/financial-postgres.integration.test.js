@@ -101,6 +101,18 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
       assert.equal(table.relrowsecurity, true, `RLS must be enabled on ${table.relname}`);
     }
 
+    const publicAccess = await admin.query(
+      `SELECT table_name,
+              has_table_privilege('anon', format('%I.%I',$1,table_name), 'SELECT') AS anon_select,
+              has_table_privilege('authenticated', format('%I.%I',$1,table_name), 'SELECT') AS authenticated_select
+       FROM unnest($2::text[]) AS table_name`,
+      [schema, protectedTables]
+    );
+    for (const table of publicAccess.rows) {
+      assert.equal(table.anon_select, false, `anon must not read ${table.table_name}`);
+      assert.equal(table.authenticated_select, false, `authenticated must not read ${table.table_name}`);
+    }
+
     // Verify required lookup indexes are present after the migration chain.
     const expectedIndexes = [
       'mesh_pretrip_chat_messages_sender_id_idx',
