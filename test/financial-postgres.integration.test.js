@@ -112,6 +112,13 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     );
     await admin.query('ROLLBACK TO SAVEPOINT wallet_constraint_test');
     await admin.query('RELEASE SAVEPOINT wallet_constraint_test');
+    await admin.query('SAVEPOINT negative_withdrawable_constraint_test');
+    await assert.rejects(
+      admin.query(`UPDATE ${schema}.mesh_driver_wallet_accounts SET withdrawable_balance=-1 WHERE driver_id=9 AND currency_code='YER'`),
+      /mesh_driver_wallet_accounts_withdrawable_nonnegative/
+    );
+    await admin.query('ROLLBACK TO SAVEPOINT negative_withdrawable_constraint_test');
+    await admin.query('RELEASE SAVEPOINT negative_withdrawable_constraint_test');
     await admin.query('SAVEPOINT passenger_balance_constraint_test');
     await assert.rejects(
       admin.query(`UPDATE ${schema}.mesh_passenger_wallet_accounts SET balance=-1 WHERE passenger_id=9 AND currency_code='YER'`),
