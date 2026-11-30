@@ -13,6 +13,9 @@ const rateLimit = require('express-rate-limit');
 const PgRateLimitStore = require('./lib/pg-rate-limit-store');
 const path = require('path');
 const identityStorage = require('./lib/identity-storage');
+const { recordCashTripCommission } = require('./lib/record-cash-trip-commission');
+const { recordTripPayment } = require('./lib/record-trip-payment');
+const { settleCashTripCommissionDebt } = require('./lib/settle-cash-trip-commission-debt');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -47,6 +50,12 @@ app.use((req, res, next) => {
 
 const origins = (process.env.ALLOWED_ORIGINS || '')
   .split(',').map(x => x.trim()).filter(Boolean);
+// Production must fail closed: an empty allowlist previously allowed every browser origin.
+// Configure explicit comma-separated HTTPS origins before deploying this branch.
+if (process.env.NODE_ENV === 'production' && origins.length === 0) {
+  console.error('ALLOWED_ORIGINS must contain an explicit production origin allowlist.');
+  process.exit(1);
+}
 // Capacitor Android WebViews use this local origin with androidScheme=https.
 const nativeAppOrigins = new Set(['https://localhost', 'capacitor://localhost']);
 
@@ -81,6 +90,13 @@ const registrationLimiter = rateLimit({
   store: new PgRateLimitStore(pool, 'registration'),
   message: { error: 'تم تجاوز عدد طلبات التسجيل. حاول لاحقاً' }
 });
+const walletFundingRequestLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, limit: 5,
+  standardHeaders: true, legacyHeaders: false,
+  store: new PgRateLimitStore(pool, 'wallet-funding-request'),
+  keyGenerator: req => `${req.user.role}:${req.user.sub}`,
+  message: { error: 'تجاوزت الحد المسموح لطلبات المحفظة. حاول لاحقاً' }
+});
 const usedAdminUnlockChallenges = new Map();
 const adminRecoveryLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, limit: 5,
@@ -112,8 +128,9 @@ const signToken = (sub, accountRole, tokenVersion = 0) => {
     : { sub: String(sub), role: accountRole };
 
   // Passenger and driver trust remains on this device until its local app data is cleared.
-  // Administrator sessions deliberately retain their existing four-hour expiry.
-  const options = accountRole === 'admin' ? { expiresIn: '4h' } : {};
+  // Administrator sessions are device-persistent; token_version checks allow explicit revocation.
+  // Passenger and driver tokens are also device-persistent and remain subject to account-status checks.
+  const options = {};
   return jwt.sign(payload, process.env.JWT_SECRET, options);
 };
 
@@ -169,10 +186,13 @@ async function auth(req, res, next) {
 }
 
 const adminPermissionForRequest = req => {
-  const path = req.path || '';
+  const path = (req.path || '').replace(/^\/api(?=\/)/, '');
   const method = String(req.method || 'GET').toUpperCase();
   if (path === '/admin/whatsapp/settings') return 'manage_whatsapp_settings';
   if (path === '/admin/whatsapp/test') return 'manage_whatsapp_settings';
+  if (path === '/admin/financial-settings' || path.startsWith('/admin/financial-wallets') || path.startsWith('/admin/wallet-funding-requests')) return 'manage_finance';
+  if (/^\/admin\/trips\/\d+\/commission-payment$/.test(path) && method === 'PATCH') return 'manage_finance';
+  if (path === '/driver/wallet') return 'manage_finance';
   if (path === '/admin/accounts' && method === 'GET') return 'issue_otp';
   if (path === '/admin/otp-eligible-accounts') return 'issue_otp';
   if (/^\/admin\/accounts\/\d+\/issue-code$/.test(path) && method === 'POST') return 'issue_otp';
@@ -459,7 +479,7 @@ async function initDb() {
       ADD COLUMN IF NOT EXISTS lock_secret_hash TEXT;
 
     INSERT INTO mesh_settings(setting_key, setting_value)
-    VALUES ('base_fare','1000'), ('per_km_rate','300'),
+    VALUES ('base_fare','1000'), ('per_km_rate','300'), ('commission_rate','0'), ('default_currency','YER'),
       ('passenger_approval_mode','manual'), ('driver_approval_mode','manual'),
       ('whatsapp_otp_enabled','false'), ('whatsapp_otp_template',''), ('whatsapp_otp_language','ar')
     ON CONFLICT (setting_key) DO NOTHING;
@@ -613,12 +633,22 @@ app.post('/api/register', registrationLimiter, asyncHandler(async (req, res) => 
 
     if (requestedRole === 'passenger') {
       await client.query('INSERT INTO mesh_passenger_profiles(account_id) VALUES ($1)', [id]);
+      await client.query(
+        `INSERT INTO mesh_passenger_wallet_accounts(passenger_id,currency_code)
+         VALUES($1,COALESCE((SELECT upper(setting_value) FROM mesh_settings WHERE setting_key='default_currency'),'YER'))
+         ON CONFLICT(passenger_id,currency_code) DO NOTHING`, [id]
+      );
     } else {
       await client.query(
         `INSERT INTO mesh_driver_profiles
          (account_id, car_type, car_model, car_color, plate_number, registration_number)
          VALUES ($1,$2,$3,$4,$5,$6)`,
         [id, ...carValues]
+      );
+      await client.query(
+        `INSERT INTO mesh_driver_wallet_accounts(driver_id,currency_code)
+         VALUES($1,COALESCE((SELECT upper(setting_value) FROM mesh_settings WHERE setting_key='default_currency'),'YER'))
+         ON CONFLICT(driver_id,currency_code) DO NOTHING`, [id]
       );
     }
     for (const doc of identityDocuments) {
@@ -992,8 +1022,10 @@ app.post('/api/pretrip-chats/:id/convert',auth,role('passenger'),asyncHandler(as
        FOR UPDATE OF d`,[c.driver_id]);
     if(!driver.rowCount){await client.query('ROLLBACK');return res.status(409).json({error:'السائق لم يعد متاحاً'});}
     const trip=await client.query(
-      `INSERT INTO mesh_trips(passenger_id,driver_id,pickup_address,dropoff_address,pickup_lat,pickup_lng,dropoff_lat,dropoff_lng,fare_amount,status)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'requested') RETURNING *`,
+      `INSERT INTO mesh_trips(passenger_id,driver_id,pickup_address,dropoff_address,pickup_lat,pickup_lng,dropoff_lat,dropoff_lng,fare_amount,status,payment_method,currency_code,commission_rate_snapshot)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'requested','cash',
+         COALESCE((SELECT setting_value FROM mesh_settings WHERE setting_key='default_currency'),'YER'),
+         COALESCE((SELECT setting_value::numeric FROM mesh_settings WHERE setting_key='commission_rate'),'0')) RETURNING *`,
       [req.user.sub,c.driver_id,c.pickup_address,c.dropoff_address,c.pickup_lat,c.pickup_lng,c.dropoff_lat,c.dropoff_lng,c.agreed_fare]);
     await client.query("UPDATE mesh_pretrip_chats SET status='converted',converted_trip_id=$1,updated_at=NOW() WHERE id=$2",[trip.rows[0].id,id]);
     await client.query('DELETE FROM mesh_pretrip_chat_messages WHERE chat_id=$1',[id]);
@@ -1075,6 +1107,11 @@ app.patch('/api/trips/:id/status', auth, asyncHandler(async(req,res)=>{
     const updated=await client.query(
       `UPDATE mesh_trips SET status=$1,updated_at=NOW(),completed_at=CASE WHEN $1 IN ('completed','cancelled') THEN NOW() ELSE completed_at END WHERE id=$2 RETURNING *`,[status,id]
     );
+    if(status==='completed' && t.payment_method==='cash') {
+      // Record the driver's commission debt now; settlement_recorded_at is reserved
+      // for the later confirmed collection of that debt/payment.
+      await recordCashTripCommission(client, updated.rows[0]);
+    }
     // Cancellation closes the temporary chat immediately. A completed trip keeps
     // the chat available only while payment is still outstanding.
     if(status==='cancelled') await client.query('DELETE FROM mesh_trip_messages WHERE trip_id=$1',[id]);
@@ -1145,27 +1182,69 @@ app.patch('/api/admin/trips/:id/payment',auth,role('admin'),asyncHandler(async(r
   const client=await pool.connect();
   try{
     await client.query('BEGIN');
-    const trip=await client.query('SELECT id,status,payment_status FROM mesh_trips WHERE id=$1 FOR UPDATE',[id]);
+    const trip=await client.query('SELECT * FROM mesh_trips WHERE id=$1 FOR UPDATE',[id]);
     if(!trip.rowCount){await client.query('ROLLBACK');return res.status(404).json({error:'الرحلة غير موجودة'});}
-    if(trip.rows[0].status!=='completed' && paymentStatus==='paid'){
+    const t=trip.rows[0];
+    if(t.status!=='completed' && paymentStatus==='paid'){
       await client.query('ROLLBACK');
       return res.status(409).json({error:'لا يمكن تأكيد الدفع قبل إكمال الرحلة'});
     }
-    if(trip.rows[0].payment_status==='paid' && paymentStatus==='unpaid'){
+    if(t.payment_status==='paid' && paymentStatus==='unpaid'){
       await client.query('ROLLBACK');
       return res.status(409).json({error:'تم إقفال الدفع لهذه الرحلة ولا يمكن إعادة فتح المحادثة'});
     }
-    const updated=await client.query('UPDATE mesh_trips SET payment_status=$1,updated_at=NOW() WHERE id=$2 RETURNING id,status,payment_status',[paymentStatus,id]);
-    if(paymentStatus==='paid' && trip.rows[0].status==='completed')
-      await client.query('DELETE FROM mesh_trip_messages WHERE trip_id=$1',[id]);
+    if(paymentStatus==='paid' && !t.settlement_recorded_at) {
+      if(t.payment_method==='electronic' && req.body?.collectionConfirmed!==true) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({error:'يجب تأكيد استلام قيمة الرحلة فعلياً قبل تسجيل التسوية الإلكترونية'});
+      }
+      await recordTripPayment(client,t);
+      await client.query('UPDATE mesh_trips SET settlement_recorded_at=NOW() WHERE id=$1',[id]);
+    }
+    const updated=await client.query(
+      'UPDATE mesh_trips SET payment_status=$1,updated_at=NOW() WHERE id=$2 RETURNING id,status,payment_status,settlement_recorded_at',
+      [paymentStatus,id]
+    );
+    if(paymentStatus==='paid') await client.query('DELETE FROM mesh_trip_messages WHERE trip_id=$1',[id]);
     await client.query(
       `INSERT INTO mesh_audit_logs(actor_id,action,target_id,details)
        VALUES($1,'trip_payment_status',$2,$3::jsonb)`,
-      [req.user.sub,id,JSON.stringify({paymentStatus})]
+      [req.user.sub,id,JSON.stringify({paymentStatus,paymentMethod:t.payment_method,settlementRecorded:!!updated.rows[0].settlement_recorded_at})]
     );
     await client.query('COMMIT');
-    res.json({ok:true,trip:updated.rows[0],chatLocked:paymentStatus==='paid' && trip.rows[0].status==='completed'});
+    res.json({ok:true,trip:updated.rows[0],chatLocked:paymentStatus==='paid'});
   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+}));
+
+/* Admin confirms actual receipt of the driver's cash commission, separately from passenger fare collection. */
+app.patch('/api/admin/trips/:id/commission-payment',auth,role('admin'),asyncHandler(async(req,res)=>{
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||req.body?.collectionConfirmed!==true)
+    return res.status(400).json({error:'يجب تأكيد استلام عمولة مشواري نقداً'});
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const trip=await client.query('SELECT * FROM mesh_trips WHERE id=$1 FOR UPDATE',[id]);
+    if(!trip.rowCount){await client.query('ROLLBACK');return res.status(404).json({error:'الرحلة غير موجودة'});}
+    const t=trip.rows[0];
+    if(t.status!=='completed'||t.payment_method!=='cash'||t.payment_status!=='paid'){
+      await client.query('ROLLBACK');
+      return res.status(409).json({error:'يجب إكمال الرحلة وتأكيد أجرتها النقدية أولاً'});
+    }
+    const settlement=await settleCashTripCommissionDebt(client,t);
+    await client.query(
+      `INSERT INTO mesh_audit_logs(actor_id,action,target_id,details)
+       VALUES($1,'driver_cash_commission_received',$2,$3::jsonb)`,
+      [adminActorId(req),id,JSON.stringify({
+        commissionAmount:settlement.commissionAmount,
+        currencyCode:t.currency_code,
+        alreadySettled:settlement.alreadySettled
+      })]
+    );
+    await client.query('COMMIT');
+    res.json({ok:true,settlement});
+  }catch(error){await client.query('ROLLBACK');throw error;}
+  finally{client.release();}
 }));
 
 /* Driver submits a replacement vehicle. The currently approved vehicle remains in history. */
@@ -1577,7 +1656,7 @@ app.post('/api/admin/managers', auth, role('admin'), adminRecoveryLimiter, async
   if (!req.user.isOwner) return res.status(403).json({ error: 'هذه العملية للمدير الرئيسي فقط' });
   const username = clean(req.body?.username, 100);
   const password = String(req.body?.password || '');
-  const allowed = new Set(['manage_whatsapp_settings', 'issue_otp']);
+  const allowed = new Set(['manage_whatsapp_settings', 'issue_otp', 'manage_finance']);
   const permissions = Array.isArray(req.body?.permissions) ? [...new Set(req.body.permissions)] : [];
   if (username.length < 3 || !validAdminPassword(password) || permissions.some(x => !allowed.has(x))) {
     return res.status(400).json({ error: 'تحقق من اسم المستخدم وكلمة المرور والصلاحيات المحددة' });
@@ -1606,7 +1685,7 @@ app.patch('/api/admin/managers/:id', auth, role('admin'), adminRecoveryLimiter, 
   if (!req.user.isOwner) return res.status(403).json({ error: 'هذه العملية للمدير الرئيسي فقط' });
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'معرف المدير غير صحيح' });
-  const allowed = new Set(['manage_whatsapp_settings', 'issue_otp']);
+  const allowed = new Set(['manage_whatsapp_settings', 'issue_otp', 'manage_finance']);
   const permissions = Array.isArray(req.body?.permissions) ? [...new Set(req.body.permissions)] : null;
   const isActive = typeof req.body?.isActive === 'boolean' ? req.body.isActive : null;
   const password = typeof req.body?.password === 'string' ? req.body.password : null;
@@ -1696,6 +1775,230 @@ app.get('/api/admin/otp-eligible-accounts', auth, role('admin'), asyncHandler(as
 }));
 
 /* Admin approval policies */
+/* Financial controls and currency-isolated wallet read APIs. */
+app.get('/api/admin/financial-settings', auth, role('admin'), asyncHandler(async (req,res)=>{
+  const result=await pool.query(
+    `SELECT setting_key,setting_value FROM mesh_settings
+     WHERE setting_key IN ('commission_rate','default_currency')`
+  );
+  const values=Object.fromEntries(result.rows.map(row=>[row.setting_key,row.setting_value]));
+  const rate=Number(values.commission_rate ?? 0);
+  const currency=String(values.default_currency ?? 'YER').toUpperCase();
+  res.set('Cache-Control','no-store');
+  res.json({settings:{commissionRate:Number.isFinite(rate)&&rate>=0&&rate<=100?rate:0,defaultCurrency:/^[A-Z]{3}$/.test(currency)?currency:'YER'}});
+}));
+
+app.put('/api/admin/financial-settings', auth, role('admin'), asyncHandler(async (req,res)=>{
+  const rawRate=req.body?.commissionRate;
+  const rawCurrency=req.body?.defaultCurrency;
+  const rate=Number(rawRate);
+  const currency=typeof rawCurrency==='string'?rawCurrency.trim().toUpperCase():'';
+  if(rawRate===undefined || rawRate===null || String(rawRate).trim()==='' ||
+     !Number.isFinite(rate) || rate<0 || rate>100 || Math.round(rate*100)!==rate*100 ||
+     !/^[A-Z]{3}$/.test(currency)){
+    return res.status(400).json({error:'نسبة العمولة يجب أن تكون من 0 إلى 100 بدقتين عشريتين، والعملة يجب أن تكون رمزًا من ثلاثة أحرف'});
+  }
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    await client.query(
+      `INSERT INTO mesh_settings(setting_key,setting_value,updated_at)
+       VALUES('commission_rate',$1,NOW()),('default_currency',$2,NOW())
+       ON CONFLICT(setting_key) DO UPDATE
+       SET setting_value=EXCLUDED.setting_value,updated_at=NOW()`,
+      [rate.toFixed(2),currency]
+    );
+    const actorId=adminActorId(req);
+    await client.query(
+      `INSERT INTO mesh_audit_logs(actor_id,action,target_id,details)
+       VALUES($1,'financial_settings_updated',NULL,$2::jsonb)`,
+      [actorId && /^\d+$/.test(String(actorId)) ? actorId : null,
+       JSON.stringify({commissionRate:rate,defaultCurrency:currency})]
+    );
+    await client.query('COMMIT');
+    res.json({ok:true,settings:{commissionRate:rate,defaultCurrency:currency}});
+  }catch(error){
+    try{await client.query('ROLLBACK')}catch(rollbackError){error.rollbackError=rollbackError}
+    throw error;
+  }finally{client.release();}
+}));
+
+app.get('/api/passenger/wallet', auth, role('passenger'), asyncHandler(async(req,res)=>{
+  const result=await pool.query(
+    `SELECT currency_code,balance,updated_at
+     FROM mesh_passenger_wallet_accounts WHERE passenger_id=$1
+     ORDER BY currency_code`,[req.user.sub]
+  );
+  res.set('Cache-Control','no-store');
+  res.json({wallets:result.rows});
+}));
+
+app.get('/api/passenger/wallet/transactions', auth, role('passenger'), asyncHandler(async(req,res)=>{
+  const limit=Math.min(100,Math.max(1,Number(req.query.limit)||50));
+  const result=await pool.query(
+    `SELECT id,amount,balance_after,transaction_type,currency_code,description,reference_key,created_at
+     FROM mesh_passenger_wallet_transactions
+     WHERE passenger_id=$1 ORDER BY created_at DESC,id DESC LIMIT $2`,
+    [req.user.sub,limit]
+  );
+  res.set('Cache-Control','no-store');
+  res.json({transactions:result.rows});
+}));
+
+app.get('/api/driver/wallet', auth, role('driver'), asyncHandler(async(req,res)=>{
+  try{
+    const result=await pool.query(
+      `SELECT currency_code,balance,withdrawable_balance,commission_debt_balance,updated_at
+       FROM mesh_driver_wallet_accounts WHERE driver_id=$1
+       ORDER BY currency_code`,[req.user.sub]
+    );
+    res.set('Cache-Control','no-store');
+    res.json({wallets:result.rows});
+  }catch(error){
+    if(error.code==='42P01')return res.status(503).json({error:'خدمة المحفظة تنتظر تطبيق ترحيل قاعدة البيانات'});
+    throw error;
+  }
+}));
+
+app.get('/api/driver/wallet/transactions', auth, role('driver'), asyncHandler(async(req,res)=>{
+  const limit=Math.min(100,Math.max(1,Number(req.query.limit)||50));
+  const result=await pool.query(
+    `SELECT id,amount,balance_after,transaction_type,currency_code,description,reference_key,created_at
+     FROM mesh_driver_wallet_transactions
+     WHERE driver_id=$1 ORDER BY created_at DESC,id DESC LIMIT $2`,
+    [req.user.sub,limit]
+  );
+  res.set('Cache-Control','no-store');
+  res.json({transactions:result.rows});
+}));
+
+/* Wallet cash top-up and withdrawal requests; actual movement happens only after admin review. */
+app.post('/api/wallet/funding-requests',auth,walletFundingRequestLimiter,asyncHandler(async(req,res)=>{
+  if(!['passenger','driver'].includes(req.user.role))return res.status(403).json({error:'غير مسموح'});
+  const requestType=clean(req.body?.requestType,20);
+  const amountRaw=String(req.body?.amount??'').trim();
+  const currency=clean(req.body?.currencyCode,3).toUpperCase();
+  const note=clean(req.body?.note,300);
+  if(!/^\d+(?:\.\d{1,2})?$/.test(amountRaw)||Number(amountRaw)<=0||!Number.isFinite(Number(amountRaw))||
+     !/^[A-Z]{3}$/.test(currency))return res.status(400).json({error:'المبلغ أو العملة غير صحيحين'});
+  if((req.user.role==='passenger'&&requestType!=='cash_topup')||
+     (req.user.role==='driver'&&requestType!=='driver_withdrawal'))
+    return res.status(400).json({error:'نوع الطلب غير متاح لهذا الحساب'});
+  if(Number(amountRaw)>9999999999.99)return res.status(400).json({error:'المبلغ يتجاوز الحد المسموح'});
+  const walletTable=req.user.role==='passenger'?'mesh_passenger_wallet_accounts':'mesh_driver_wallet_accounts';
+  const ownerColumn=req.user.role==='passenger'?'passenger_id':'driver_id';
+  const walletExists=await pool.query(
+    `SELECT 1 FROM ${walletTable} WHERE ${ownerColumn}=$1 AND currency_code=$2`,
+    [req.user.sub,currency]
+  );
+  if(!walletExists.rowCount)return res.status(400).json({error:'لا توجد محفظة بهذه العملة'});
+  const reference='wallet-request:'+crypto.randomUUID();
+  const result=await pool.query(
+    `INSERT INTO mesh_wallet_funding_requests
+     (account_id,account_role,request_type,amount,currency_code,reference_key,requester_note)
+     VALUES($1,$2,$3,$4,$5,$6,$7)
+     RETURNING id,request_type,amount,currency_code,status,reference_key,created_at`,
+    [req.user.sub,req.user.role,requestType,amountRaw,currency,reference,note||null]
+  );
+  res.status(201).json({ok:true,request:result.rows[0]});
+}));
+
+app.get('/api/wallet/funding-requests',auth,asyncHandler(async(req,res)=>{
+  if(!['passenger','driver'].includes(req.user.role))return res.status(403).json({error:'غير مسموح'});
+  const result=await pool.query(
+    `SELECT id,request_type,amount,currency_code,status,reference_key,requester_note,reviewer_note,created_at,reviewed_at
+     FROM mesh_wallet_funding_requests WHERE account_id=$1
+     ORDER BY created_at DESC LIMIT 100`,[req.user.sub]
+  );
+  res.set('Cache-Control','no-store');
+  res.json({requests:result.rows});
+}));
+
+app.get('/api/admin/wallet-funding-requests',auth,role('admin'),asyncHandler(async(req,res)=>{
+  const status=clean(req.query.status,12);
+  if(status&&!['pending','approved','rejected'].includes(status))return res.status(400).json({error:'حالة الطلب غير صحيحة'});
+  const result=await pool.query(
+    `SELECT r.*,a.full_name,a.phone FROM mesh_wallet_funding_requests r
+     JOIN mesh_accounts a ON a.id=r.account_id
+     WHERE ($1='' OR r.status=$1)
+     ORDER BY CASE WHEN r.status='pending' THEN 0 ELSE 1 END,r.created_at ASC LIMIT 300`,
+    [status]
+  );
+  res.set('Cache-Control','no-store');
+  res.json({requests:result.rows});
+}));
+
+app.patch('/api/admin/wallet-funding-requests/:id',auth,role('admin'),asyncHandler(async(req,res)=>{
+  const id=Number(req.params.id),decision=clean(req.body?.decision,12);
+  const reviewerNote=clean(req.body?.reviewerNote,300);
+  if(!Number.isSafeInteger(id)||!['approve','reject'].includes(decision))
+    return res.status(400).json({error:'بيانات المراجعة غير صحيحة'});
+  const { reviewWalletFundingRequest } = require('./lib/review-wallet-funding-request');
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const result=await reviewWalletFundingRequest(client,{
+      id,decision,reviewerNote:reviewerNote||null,actorId:adminActorId(req),
+      collectionConfirmed:req.body?.collectionConfirmed===true,
+      payoutConfirmed:req.body?.payoutConfirmed===true
+    });
+    if(result.status!==200){
+      await client.query('ROLLBACK');
+      return res.status(result.status).json({error:result.error});
+    }
+    await client.query('COMMIT');
+    res.json({ok:true,request:result.request});
+  }catch(error){
+    await client.query('ROLLBACK');
+    if(error.message==='الرصيد القابل للسحب غير كافٍ'||error.message.includes('غير موجودة')||error.message.startsWith('أكد'))
+      return res.status(409).json({error:error.message});
+    throw error;
+  }finally{client.release();}
+}));
+
+app.get('/api/admin/financial-wallets', auth, role('admin'), asyncHandler(async(req,res)=>{
+  try{
+    const result=await pool.query(
+      `SELECT 'driver' AS account_type,w.driver_id AS account_id,a.full_name,
+        w.currency_code,w.balance,w.withdrawable_balance,w.commission_debt_balance,w.updated_at
+       FROM mesh_driver_wallet_accounts w
+       JOIN mesh_accounts a ON a.id=w.driver_id
+       UNION ALL
+       SELECT 'passenger' AS account_type,w.passenger_id AS account_id,a.full_name,
+        w.currency_code,w.balance,0::numeric AS withdrawable_balance,
+        0::numeric AS commission_debt_balance,w.updated_at
+       FROM mesh_passenger_wallet_accounts w
+       JOIN mesh_accounts a ON a.id=w.passenger_id
+       ORDER BY full_name,currency_code LIMIT 1000`
+    );
+    res.set('Cache-Control','no-store');
+    res.json({wallets:result.rows});
+  }catch(error){
+    if(error.code==='42P01')return res.status(503).json({error:'دفاتر المحافظ تنتظر تطبيق ترحيل قاعدة البيانات'});
+    throw error;
+  }
+}));
+
+app.get('/api/admin/financial-wallets/activity', auth, role('admin'), asyncHandler(async(req,res)=>{
+  const limit=Math.min(200,Math.max(1,Number(req.query.limit)||100));
+  const [driver,passenger,trips]=await Promise.all([
+    pool.query(`SELECT 'driver' AS account_type,t.driver_id AS account_id,a.full_name,
+      t.amount,t.balance_after,t.transaction_type,t.currency_code,t.description,t.reference_key,t.created_at
+      FROM mesh_driver_wallet_transactions t
+      JOIN mesh_accounts a ON a.id=t.driver_id
+      ORDER BY t.created_at DESC,t.id DESC LIMIT $1`,[limit]),
+    pool.query(`SELECT 'passenger' AS account_type,t.passenger_id AS account_id,a.full_name,
+      t.amount,t.balance_after,t.transaction_type,t.currency_code,t.description,t.reference_key,t.created_at
+      FROM mesh_passenger_wallet_transactions t
+      JOIN mesh_accounts a ON a.id=t.passenger_id
+      ORDER BY t.created_at DESC,t.id DESC LIMIT $1`,[limit]),
+    pool.query(`SELECT l.id,l.trip_id,l.entry_type,l.amount,l.currency_code,l.reference_key,l.metadata,l.created_at
+      FROM mesh_trip_financial_ledger l ORDER BY l.created_at DESC,l.id DESC LIMIT $1`,[limit])
+  ]);
+  res.set('Cache-Control','no-store');
+  res.json({walletTransactions:[...driver.rows,...passenger.rows].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,limit),tripLedger:trips.rows});
+}));
+
 app.get('/api/admin/approval-policies', auth, role('admin'), asyncHandler(async (req, res) => {
   const policies = await getApprovalPolicies();
   res.json({

@@ -1,0 +1,95 @@
+name: Live release-readiness checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_r2:
+        description: Run live private R2 upload/read/delete self-test
+        type: boolean
+        required: true
+        default: true
+      run_postgres_restore:
+        description: Dump STAGING_DATABASE_URL and restore into a disposable database
+        type: boolean
+        required: true
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: meshwari-live-readiness
+  cancel-in-progress: false
+
+jobs:
+  r2-live:
+    name: Live Cloudflare R2 write/read/delete
+    if: inputs.run_r2
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Run real R2 self-test using a synthetic text object
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const storage = require('./lib/identity-storage');
+          (async () => {
+            if (!storage.configured) throw new Error('R2 GitHub Actions secrets are missing');
+            const result = await storage.selfTest();
+            console.log(JSON.stringify(result));
+            if (!result.ok || result.writeRead !== true || result.cleanup !== 'deleted') {
+              throw new Error('Live R2 self-test failed; inspect the result above');
+            }
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          NODE
+
+  postgres-backup-restore:
+    name: PostgreSQL staging dump and isolated restore verification
+    if: inputs.run_postgres_restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+      STAGING_DATABASE_ADMIN_URL: ${{ secrets.STAGING_DATABASE_ADMIN_URL }}
+    steps:
+      - name: Install PostgreSQL client tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Verify staging backup by restoring into a disposable database
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${STAGING_DATABASE_URL:?Missing STAGING_DATABASE_URL secret}"
+          : "${STAGING_DATABASE_ADMIN_URL:?Missing STAGING_DATABASE_ADMIN_URL secret}"
+          RESTORE_DB="meshwari_restore_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          BACKUP_FILE="$RUNNER_TEMP/meshwari-staging.dump"
+          RESTORE_URL="$(node -e 'const u=new URL(process.env.STAGING_DATABASE_ADMIN_URL);u.pathname="/"+process.argv[1];process.stdout.write(u.toString())' "$RESTORE_DB")"
+          cleanup() {
+            dropdb --if-exists --maintenance-db="$STAGING_DATABASE_ADMIN_URL" "$RESTORE_DB" >/dev/null 2>&1 || true
+            rm -f "$BACKUP_FILE"
+          }
+          trap cleanup EXIT
+          pg_dump --format=custom --no-owner --no-acl --file="$BACKUP_FILE" "$STAGING_DATABASE_URL"
+          test -s "$BACKUP_FILE"
+          createdb --maintenance-db="$STAGING_DATABASE_ADMIN_URL" "$RESTORE_DB"
+          pg_restore --exit-on-error --no-owner --no-acl --dbname="$RESTORE_URL" "$BACKUP_FILE"
+          RESTORED_TABLES="$(psql "$RESTORE_URL" -Atqc "SELECT count(*) FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema') AND table_type='BASE TABLE'")"
+          if [ "${RESTORED_TABLES:-0}" -lt 1 ]; then
+            echo "Restore completed but no application tables were found"
+            exit 1
+          fi
+          echo "Staging dump and isolated restore succeeded; restored application tables: $RESTORED_TABLES"

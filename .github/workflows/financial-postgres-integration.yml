@@ -1,0 +1,70 @@
+name: Financial PostgreSQL Integration
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'lib/record-cash-trip-commission.js'
+      - 'lib/record-cash-trip-commission.test.js'
+      - 'lib/record-trip-payment.js'
+      - 'lib/review-wallet-funding-request.js'
+      - 'lib/settle-cash-trip-commission-debt.js'
+      - 'lib/settle-cash-trip-commission-debt.test.js'
+      - 'lib/trip-settlement-plan.js'
+      - 'server.js'
+      - 'supabase/migrations/**'
+      - 'test/financial-postgres.integration.test.js'
+      - '.github/workflows/financial-postgres-integration.yml'
+  push:
+    branches: [main, fix/financial-settlement-core-2026-11-29]
+    paths:
+      - 'lib/record-cash-trip-commission.js'
+      - 'lib/record-cash-trip-commission.test.js'
+      - 'lib/record-trip-payment.js'
+      - 'lib/settle-cash-trip-commission-debt.js'
+      - 'lib/settle-cash-trip-commission-debt.test.js'
+      - 'lib/trip-settlement-plan.js'
+      - 'server.js'
+      - 'supabase/migrations/**'
+      - 'test/financial-postgres.integration.test.js'
+      - '.github/workflows/financial-postgres-integration.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-integration:
+    name: PostgreSQL settlement integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: meshwari_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d meshwari_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/meshwari_test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Check server syntax
+        run: node --check server.js
+      - name: Test PostgreSQL rate-limit store
+        run: node --test test/pg-rate-limit-store.test.js
+      - name: Run real PostgreSQL integration test
+        run: node --test test/financial-postgres.integration.test.js
