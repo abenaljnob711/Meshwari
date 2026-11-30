@@ -33,16 +33,8 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     await admin.query('SET search_path TO ' + schema);
     // Supabase provides these API roles; create them in this disposable PostgreSQL
     // service so the production migration's privilege revocation is tested faithfully.
-    await admin.query(`
-      DO $ BEGIN
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-          CREATE ROLE anon NOLOGIN;
-        END IF;
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-          CREATE ROLE authenticated NOLOGIN;
-        END IF;
-      END $;
-    `);
+    await admin.query('CREATE ROLE anon NOLOGIN');
+    await admin.query('CREATE ROLE authenticated NOLOGIN');
     await admin.query(`
       CREATE TABLE mesh_accounts (id BIGINT PRIMARY KEY);
       CREATE TABLE mesh_driver_profiles (
