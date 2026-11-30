@@ -7,6 +7,7 @@ on:
       - 'lib/record-cash-trip-commission.js'
       - 'lib/record-trip-payment.js'
       - 'lib/settle-cash-trip-commission-debt.js'
+      - 'lib/settle-cash-trip-commission-debt.test.js'
       - 'server.js'
       - 'lib/record-cash-trip-commission.test.js'
       - 'lib/record-trip-payment.js'
