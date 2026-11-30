@@ -8,6 +8,7 @@ const { Client } = require('pg');
 const { recordCashTripCommission } = require('../lib/record-cash-trip-commission');
 const { recordTripPayment } = require('../lib/record-trip-payment');
 const { settleCashTripCommissionDebt } = require('../lib/settle-cash-trip-commission-debt');
+const { reviewWalletFundingRequest } = require('../lib/review-wallet-funding-request');
 
 test('PostgreSQL migration, atomic settlement, rollback and concurrent idempotency', {
   skip: !process.env.TEST_DATABASE_URL && 'TEST_DATABASE_URL is not configured',
@@ -55,6 +56,22 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
       'utf8'
     );
     await admin.query(migration);
+    const passengerWalletMigration = fs.readFileSync(
+      path.join(__dirname, '../supabase/migrations/20261129220039_create_passenger_wallet_accounts.sql'),
+      'utf8'
+    );
+    await admin.query(passengerWalletMigration);
+    const fundingRequestMigration = fs.readFileSync(
+      path.join(__dirname, '../supabase/migrations/20261129221722_create_wallet_funding_requests.sql'),
+      'utf8'
+    );
+    await admin.query(fundingRequestMigration);
+    await admin.query(`
+      CREATE TABLE mesh_audit_logs (
+        id BIGSERIAL PRIMARY KEY, actor_id BIGINT, action VARCHAR(100) NOT NULL,
+        target_id BIGINT, details JSONB NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
     await admin.query('INSERT INTO mesh_accounts(id) VALUES (9)');
     await admin.query('INSERT INTO mesh_driver_profiles(account_id) VALUES (9)');
     await admin.query('INSERT INTO mesh_passenger_profiles(account_id) VALUES (9)');
@@ -71,6 +88,18 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     await admin.query(
       `INSERT INTO ${schema}.mesh_driver_wallet_accounts(driver_id,currency_code,balance,withdrawable_balance)
        VALUES(9,'YER',100.00,50.00)`
+    );
+    await admin.query(
+      `INSERT INTO ${schema}.mesh_passenger_wallet_accounts(passenger_id,currency_code,balance)
+       VALUES(9,'YER',0)`
+    );
+    await admin.query(
+      `INSERT INTO ${schema}.mesh_wallet_funding_requests
+       (id,account_id,account_role,request_type,amount,currency_code,reference_key)
+       VALUES (501,9,'passenger','cash_topup',20,'YER','wallet-request:501'),
+              (502,9,'passenger','cash_topup',15,'YER','wallet-request:502'),
+              (503,9,'driver','driver_withdrawal',999,'YER','wallet-request:503'),
+              (504,9,'driver','driver_withdrawal',10,'YER','wallet-request:504')`
     );
     a = await connect();
     await a.query('BEGIN');
@@ -225,6 +254,67 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
        RETURNING balance`
     );
     assert.equal(rejectedWithdrawal.rowCount, 0);
+
+    // Passenger cash top-up: concurrent admin approvals credit the wallet once.
+    await a.query('BEGIN');
+    const firstTopup = await reviewWalletFundingRequest(a,{
+      id:501,decision:'approve',actorId:1,collectionConfirmed:true
+    });
+    assert.equal(firstTopup.status,200);
+    await b.query('BEGIN');
+    const duplicateTopupPromise = reviewWalletFundingRequest(b,{
+      id:501,decision:'approve',actorId:2,collectionConfirmed:true
+    });
+    await a.query('COMMIT');
+    const duplicateTopup = await duplicateTopupPromise;
+    assert.equal(duplicateTopup.status,409);
+    await b.query('ROLLBACK');
+    result = await admin.query(`SELECT balance FROM ${schema}.mesh_passenger_wallet_accounts WHERE passenger_id=9 AND currency_code='YER'`);
+    assert.equal(result.rows[0].balance,'20.00');
+    result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_passenger_wallet_transactions WHERE reference_key='wallet-request:501'`);
+    assert.equal(result.rows[0].n,1);
+
+    // Failed transaction insert rolls back both the top-up and request approval.
+    await admin.query(`
+      CREATE FUNCTION ${schema}.reject_wallet_transaction() RETURNS trigger LANGUAGE plpgsql AS $
+      BEGIN
+        IF NEW.reference_key='wallet-request:502' THEN RAISE EXCEPTION 'injected ledger failure'; END IF;
+        RETURN NEW;
+      END $;
+      CREATE TRIGGER reject_wallet_transaction BEFORE INSERT ON ${schema}.mesh_passenger_wallet_transactions
+      FOR EACH ROW EXECUTE FUNCTION ${schema}.reject_wallet_transaction();
+    `);
+    await a.query('BEGIN');
+    await assert.rejects(
+      reviewWalletFundingRequest(a,{id:502,decision:'approve',actorId:1,collectionConfirmed:true}),
+      /injected ledger failure/
+    );
+    await a.query('ROLLBACK');
+    await admin.query(`DROP TRIGGER reject_wallet_transaction ON ${schema}.mesh_passenger_wallet_transactions`);
+    result = await admin.query(`SELECT balance FROM ${schema}.mesh_passenger_wallet_accounts WHERE passenger_id=9 AND currency_code='YER'`);
+    assert.equal(result.rows[0].balance,'20.00');
+    result = await admin.query(`SELECT status FROM ${schema}.mesh_wallet_funding_requests WHERE id=502`);
+    assert.equal(result.rows[0].status,'pending');
+
+    // A withdrawal requires explicit payout confirmation and sufficient withdrawable funds.
+    await a.query('BEGIN');
+    await assert.rejects(
+      reviewWalletFundingRequest(a,{id:503,decision:'approve',actorId:1,payoutConfirmed:true}),
+      /الرصيد القابل للسحب غير كافٍ/
+    );
+    await a.query('ROLLBACK');
+    await a.query('BEGIN');
+    const withdrawal = await reviewWalletFundingRequest(a,{
+      id:504,decision:'approve',actorId:1,payoutConfirmed:true
+    });
+    assert.equal(withdrawal.status,200);
+    await a.query('COMMIT');
+    result = await admin.query(`SELECT balance,withdrawable_balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`);
+    assert.equal(result.rows[0].balance,'170.00');
+    assert.equal(result.rows[0].withdrawable_balance,'120.00');
+    result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_driver_wallet_transactions WHERE reference_key='wallet-request:504'`);
+    assert.equal(result.rows[0].n,1);
+
     result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_driver_wallet_transactions WHERE driver_id=9`);
     assert.equal(result.rows[0].n, 4);
   } finally {
