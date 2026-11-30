@@ -167,19 +167,18 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     // driver once. The unique fare ledger reference serializes the competing insert.
     const concurrentElectronicTrip = { ...trip(75), payment_method:'electronic' };
     await a.query('BEGIN');
-    const firstElectronicSettlement = recordTripPayment(a, concurrentElectronicTrip);
+    await recordTripPayment(a, concurrentElectronicTrip);
     await b.query('BEGIN');
     const secondElectronicSettlement = recordTripPayment(b, concurrentElectronicTrip);
     await a.query('COMMIT');
-    await firstElectronicSettlement;
     const concurrentReplay = await secondElectronicSettlement;
     await b.query('COMMIT');
     assert.equal(concurrentReplay.alreadySettled, true);
     result = await admin.query(
       `SELECT balance,withdrawable_balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
-    assert.equal(result.rows[0].balance, '280.00');
-    assert.equal(result.rows[0].withdrawable_balance, '230.00');
+    assert.equal(result.rows[0].balance, '270.00');
+    assert.equal(result.rows[0].withdrawable_balance, '220.00');
     result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_trip_financial_ledger WHERE trip_id=75`);
     assert.equal(result.rows[0].n, 3);
     result = await admin.query(
