@@ -518,7 +518,7 @@ function startPassengerLocationWatch(){
 }
 function bindPassengerMapSearch(){
  const input=document.getElementById('passengerDestinationSearch'),results=document.getElementById('passengerDestinationResults');if(!input||input.dataset.bound==='1')return;input.dataset.bound='1';
- input.addEventListener('input',()=>{clearTimeout(passengerSearchTimer);const q=input.value.trim();if(q.length<2){results.hidden=true;results.innerHTML='';return}results.hidden=false;results.innerHTML='<div class="map-search-message">جارٍ البحث عن الأماكن…</div>';passengerSearchTimer=setTimeout(()=>searchPassengerPlaces(q),450)});
+ input.addEventListener('input',()=>{clearTimeout(passengerSearchTimer);const q=input.value.trim();if(q.length<2){results.hidden=true;results.innerHTML='';return}results.hidden=false;results.innerHTML='<div class="map-search-message">جارٍ البحث عن الأماكن…</div>';passengerSearchTimer=setTimeout(()=>searchPassengerPlaces(q),1000)});
  input.addEventListener('keydown',e=>{if(e.key==='Enter'){const first=results.querySelector('button');if(first){e.preventDefault();first.click()}}if(e.key==='Escape')results.hidden=true});
  document.addEventListener('click',e=>{if(!e.target.closest('.passenger-map-search'))results.hidden=true});
 }
