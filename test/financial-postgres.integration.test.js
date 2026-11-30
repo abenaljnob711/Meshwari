@@ -103,7 +103,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
       `INSERT INTO ${schema}.mesh_passenger_wallet_accounts(passenger_id,currency_code,balance)
        VALUES(9,'YER',0)`
     );
-    // Database-level checks must reject invalid wallet balances.
+    // Database-level checks must reject invalid wallet balances, including the pre-existing withdrawable >= 0 rule.
     await admin.query('BEGIN');
     await admin.query('SAVEPOINT wallet_constraint_test');
     await assert.rejects(
