@@ -37,6 +37,20 @@ Use synthetic staging accounts only; never insert test transactions into product
 
 Do not mark this section passed until query outputs, test IDs, and reviewer sign-off are attached to the PR.
 
+
+
+## 3A. Blocking currency-precision gate (must be resolved before merge)
+
+The current settlement helper and wallet/ledger schema use a fixed two-decimal scale (for example, `NUMERIC(12,2)` and hard-coded minor-unit conversion). A three-letter ISO-style code check is not a currency registry and does not prove that a currency is supported. Therefore:
+
+- Do not enable or accept arbitrary currency codes merely because they match three uppercase letters.
+- Before enabling multi-currency settlement, approve an explicit currency registry with each currency's minor-unit scale and rounding rule. Product/finance owners must confirm the actual currencies and rules; do not infer them from the code.
+- Apply the same currency scale consistently to trip fares, commission, driver/passenger wallet balances, ledger entries, top-ups, withdrawals, refunds, adjustments, and reconciliation.
+- Reject unknown currencies and amounts with excess fractional precision. Never silently round, convert, relabel, or combine historical balances whose currency or scale is unknown.
+- Add tests for each approved scale (including zero-, two-, and three-decimal examples where applicable), commission rounding boundaries, and end-to-end wallet/ledger consistency.
+
+**Current status:** blocked. The existing two-decimal helper and `NUMERIC(12,2)` financial columns are not a multi-currency implementation. Keep PR #54 unmerged until the registry, schema strategy, service logic, and tests are implemented and reviewed.
+
 ## 4. APK device acceptance and signing
 
 The existing CI APK workflow produces debug APKs. Install each Passenger, Driver, and Admin APK on physical Android devices and record device model, Android version, package ID, install/upgrade result, login/session persistence, logout/revocation, offline/weak-network behavior, GPS/background behavior (driver), notifications, and core flows.
