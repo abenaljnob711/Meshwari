@@ -37,7 +37,11 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     await admin.query('CREATE ROLE anon NOLOGIN');
     await admin.query('CREATE ROLE authenticated NOLOGIN');
     await admin.query(`
-      CREATE TABLE mesh_accounts (id BIGINT PRIMARY KEY);
+      CREATE TABLE mesh_accounts (
+        id BIGINT PRIMARY KEY,
+        lifecycle_state TEXT NOT NULL DEFAULT 'open',
+        status TEXT NOT NULL DEFAULT 'active'
+      );
       CREATE TABLE mesh_driver_profiles (
         account_id BIGINT PRIMARY KEY REFERENCES mesh_accounts(id)
       );
@@ -47,40 +51,31 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
       CREATE TABLE mesh_trips (
         id BIGSERIAL PRIMARY KEY,
         driver_id BIGINT,
+        passenger_id BIGINT,
         fare_amount NUMERIC(12,2) NOT NULL,
         status VARCHAR(20) NOT NULL
       );
+      CREATE TABLE mesh_identity_documents (id BIGSERIAL PRIMARY KEY);
+      CREATE TABLE mesh_r2_deletion_queue (id BIGSERIAL PRIMARY KEY);
+      CREATE TABLE mesh_pretrip_chat_messages (id BIGSERIAL PRIMARY KEY, sender_id BIGINT);
+      CREATE TABLE mesh_pretrip_chats (id BIGSERIAL PRIMARY KEY, converted_trip_id BIGINT);
+      CREATE TABLE mesh_trip_messages (id BIGSERIAL PRIMARY KEY, sender_id BIGINT);
+      CREATE TABLE transactions_log (id BIGSERIAL PRIMARY KEY, passenger_id BIGINT);
+      CREATE TABLE mesh_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT);
     `);
-    const migration = fs.readFileSync(
-      path.join(__dirname, '../supabase/migrations/20261129214453_create_trip_financial_ledgers.sql'),
-      'utf8'
-    ).replaceAll('public.', schema + '.');
-    await admin.query(migration);
-    const passengerWalletMigration = fs.readFileSync(
-      path.join(__dirname, '../supabase/migrations/20261129220039_create_passenger_wallet_accounts.sql'),
-      'utf8'
-    ).replaceAll('public.', schema + '.');
-    await admin.query(passengerWalletMigration);
-    const fundingRequestMigration = fs.readFileSync(
-      path.join(__dirname, '../supabase/migrations/20261129221722_create_wallet_funding_requests.sql'),
-      'utf8'
-    ).replaceAll('public.', schema + '.');
-    await admin.query(fundingRequestMigration);
-    const immutabilityMigration = fs.readFileSync(
-      path.join(__dirname, '../supabase/migrations/20261129220111_protect_financial_history_immutability.sql'),
-      'utf8'
-    ).replaceAll('public.', schema + '.');
-    await admin.query(immutabilityMigration);
-    const walletInvariantMigration = fs.readFileSync(
-      path.join(__dirname, '../supabase/migrations/20261130090000_enforce_wallet_balance_invariants.sql'),
-      'utf8'
-    ).replaceAll('public.', schema + '.');
-    await admin.query(walletInvariantMigration);
-    const commissionLiabilityMigration = fs.readFileSync(
-      path.join(__dirname, '../supabase/migrations/20261130100000_separate_cash_commission_liabilities.sql'),
-      'utf8'
-    ).replaceAll('public.', schema + '.');
-    await admin.query(commissionLiabilityMigration);
+
+    // Apply the complete repository migration chain in timestamp order to a clean schema.
+    const migrationDirectory = path.join(__dirname, '../supabase/migrations');
+    const migrationFiles = fs.readdirSync(migrationDirectory)
+      .filter(name => /^\\d+.*\\.sql$/.test(name))
+      .sort();
+    assert.equal(migrationFiles.length, 12, 'The integration test must cover every checked-in migration');
+    for (const filename of migrationFiles) {
+      const sql = fs.readFileSync(path.join(migrationDirectory, filename), 'utf8')
+        .replaceAll('public.', schema + '.')
+        .replaceAll("'public'", "'" + schema + "'");
+      await admin.query(sql);
+    }
     await admin.query(`
       CREATE TABLE mesh_audit_logs (
         id BIGSERIAL PRIMARY KEY, actor_id BIGINT, action VARCHAR(100) NOT NULL,
