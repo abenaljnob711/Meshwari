@@ -12,7 +12,7 @@ Add these GitHub Actions repository secrets (Settings → Secrets and variables 
 - `R2_BUCKET_NAME` (the private identity bucket)
 - `R2_ENDPOINT` (optional; defaults to the account R2 endpoint)
 
-The token must be scoped only to the intended private bucket with object read/write/delete permissions. Run **Live release-readiness checks** from Actions with `run_r2=true`. The test writes a synthetic text object under `diagnostics/`, reads it back byte-for-byte, and deletes it. Pass criteria: `ok=true`, `writeRead=true`, `cleanup=deleted`. This does not upload real identity documents and must never use real customer data.
+The token must be scoped only to the intended private bucket with object read/write/delete permissions. Important: GitHub only offers a `workflow_dispatch` workflow for manual execution when that workflow file exists on the repository's default branch. Because PR #54 is still unmerged and must remain unmerged until approval, this workflow cannot yet be manually launched from the Actions UI. Do not merge solely to unlock the test. After an explicitly approved merge, select the workflow and target the staging branch/ref as appropriate. Until then, treat this workflow as prepared but unexecuted. Run **Live release-readiness checks** from Actions with `run_r2=true`. The test writes a synthetic text object under `diagnostics/`, reads it back byte-for-byte, and deletes it. Pass criteria: `ok=true`, `writeRead=true`, `cleanup=deleted`. This does not upload real identity documents and must never use real customer data.
 
 ## 2. PostgreSQL staging backup and restore
 
@@ -21,7 +21,7 @@ Add:
 - `STAGING_DATABASE_URL`: connection URL for the staging application database.
 - `STAGING_DATABASE_ADMIN_URL`: connection URL for the same staging PostgreSQL cluster, using a role allowed to create and drop a disposable database.
 
-Run **Live release-readiness checks** with `run_postgres_restore=true`. It creates a custom-format `pg_dump`, restores it into a uniquely named disposable database, checks that application tables exist, and drops the disposable database. The dump is kept only on the ephemeral GitHub runner and deleted at job end. This verifies dump/restore mechanics; it is **not** a retained backup policy. Configure a separate encrypted, access-controlled backup destination and retention schedule before launch. Never point either secret at production for this test.
+Once the workflow is available on the default branch after an approved merge, run **Live release-readiness checks** with `run_postgres_restore=true`. It creates a custom-format `pg_dump`, restores it into a uniquely named disposable database, checks that application tables exist, and drops the disposable database. The dump is kept only on the ephemeral GitHub runner and deleted at job end. This verifies dump/restore mechanics; it is **not** a retained backup policy. Configure a separate encrypted, access-controlled backup destination and retention schedule before launch. Never point either secret at production for this test.
 
 ## 3. Wallet and ledger staging acceptance
 
