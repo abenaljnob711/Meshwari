@@ -225,9 +225,8 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
 
     // Cash collection confirms the fare but does not settle the commission debt.
     await a.query('BEGIN');
-    const repeatedCashFare = await recordTripPayment(a, trip(71));
+    await recordTripPayment(a, trip(71));
     await a.query('COMMIT');
-    assert.equal(repeatedCashFare.alreadySettled, true);
     result = await admin.query(
       `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
@@ -239,8 +238,9 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_trip_financial_ledger WHERE trip_id=71`);
     assert.equal(result.rows[0].n, 2);
     await a.query('BEGIN');
-    await recordTripPayment(a, trip(71));
+    const repeatedCashFare = await recordTripPayment(a, trip(71));
     await a.query('COMMIT');
+    assert.equal(repeatedCashFare.alreadySettled, true);
     result = await admin.query(
       `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
