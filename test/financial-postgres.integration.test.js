@@ -103,9 +103,9 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
 
     const publicAccess = await admin.query(
       `SELECT table_name,
-              has_table_privilege('anon', format('%I.%I',$1,table_name), 'SELECT') AS anon_select,
+              has_table_privilege('anon', format('%I.%I',$1::text,t.table_name), 'SELECT') AS anon_select,
               has_table_privilege('authenticated', format('%I.%I',$1,table_name), 'SELECT') AS authenticated_select
-       FROM unnest($2::text[]) AS table_name`,
+       FROM unnest($2::text[]) AS t(table_name)`,
       [schema, protectedTables]
     );
     for (const table of publicAccess.rows) {
