@@ -159,6 +159,17 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     assert.equal(result.rows[0].withdrawable_balance,'0.00');
     assert.equal(result.rows[0].commission_debt_balance,'10.00');
 
+    // A zero-balance driver gets a wallet and records the commission liability safely.
+    await a.query('BEGIN');
+    await recordCashTripCommission(a,{...trip(77),driver_id:11});
+    await a.query('COMMIT');
+    result = await admin.query(
+      `SELECT balance,withdrawable_balance,commission_debt_balance
+       FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=11 AND currency_code='YER'`
+    );
+    assert.equal(result.rows[0].balance,'0.00');
+    assert.equal(result.rows[0].withdrawable_balance,'0.00');
+    assert.equal(result.rows[0].commission_debt_balance,'10.00');
     // A later electronic payout must be released when the previously uncovered
     // cash commission is physically received; otherwise funds stay locked forever.
     await a.query('BEGIN');
@@ -183,17 +194,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     assert.equal(result.rows[0].withdrawable_balance,'90.00');
     assert.equal(result.rows[0].commission_debt_balance,'0.00');
 
-    // A zero-balance driver gets a wallet and records the commission liability safely.
-    await a.query('BEGIN');
-    await recordCashTripCommission(a,{...trip(77),driver_id:11});
-    await a.query('COMMIT');
-    result = await admin.query(
-      `SELECT balance,withdrawable_balance,commission_debt_balance
-       FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=11 AND currency_code='YER'`
-    );
-    assert.equal(result.rows[0].balance,'0.00');
-    assert.equal(result.rows[0].withdrawable_balance,'0.00');
-    assert.equal(result.rows[0].commission_debt_balance,'10.00');
+
 
 
     await a.query('BEGIN');
