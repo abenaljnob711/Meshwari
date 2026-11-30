@@ -87,12 +87,12 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
         target_id BIGINT, details JSONB NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
     `);
-    await admin.query('INSERT INTO mesh_accounts(id) VALUES (9)');
-    await admin.query('INSERT INTO mesh_driver_profiles(account_id) VALUES (9)');
+    await admin.query('INSERT INTO mesh_accounts(id) VALUES (9),(10),(11)');
+    await admin.query('INSERT INTO mesh_driver_profiles(account_id) VALUES (9),(10),(11)');
     await admin.query('INSERT INTO mesh_passenger_profiles(account_id) VALUES (9)');
     await admin.query(`
       INSERT INTO mesh_trips(id,driver_id,fare_amount,status)
-      VALUES (71,9,100.00,'completed'),(72,9,100.00,'completed'),(73,9,100.00,'completed'),(74,9,100.00,'completed'),(75,9,100.00,'completed')
+      VALUES (71,9,100.00,'completed'),(72,9,100.00,'completed'),(73,9,100.00,'completed'),(74,9,100.00,'completed'),(75,9,100.00,'completed'),(76,10,100.00,'completed'),(77,11,100.00,'completed')
     `);
 
     const trip = id => ({
@@ -108,6 +108,34 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
       `INSERT INTO ${schema}.mesh_passenger_wallet_accounts(passenger_id,currency_code,balance)
        VALUES(9,'YER',0)`
     );
+    // A driver with less than the commission owes the difference without a negative wallet.
+    await admin.query(`
+      INSERT INTO ${schema}.mesh_driver_wallet_accounts(driver_id,currency_code,balance,withdrawable_balance)
+      VALUES(10,'YER',5.00,5.00)
+    `);
+    await a.query('BEGIN');
+    await recordCashTripCommission(a,{...trip(76),driver_id:10});
+    await a.query('COMMIT');
+    result = await admin.query(
+      `SELECT balance,withdrawable_balance,commission_debt_balance
+       FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=10 AND currency_code='YER'`
+    );
+    assert.equal(result.rows[0].balance,'5.00');
+    assert.equal(result.rows[0].withdrawable_balance,'0.00');
+    assert.equal(result.rows[0].commission_debt_balance,'10.00');
+
+    // A zero-balance driver gets a wallet and records the commission liability safely.
+    await a.query('BEGIN');
+    await recordCashTripCommission(a,{...trip(77),driver_id:11});
+    await a.query('COMMIT');
+    result = await admin.query(
+      `SELECT balance,withdrawable_balance,commission_debt_balance
+       FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=11 AND currency_code='YER'`
+    );
+    assert.equal(result.rows[0].balance,'0.00');
+    assert.equal(result.rows[0].withdrawable_balance,'0.00');
+    assert.equal(result.rows[0].commission_debt_balance,'10.00');
+
     // Database-level checks must reject invalid wallet balances, including the pre-existing withdrawable >= 0 rule.
     await admin.query('BEGIN');
     await admin.query('SAVEPOINT wallet_constraint_test');
@@ -174,11 +202,11 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     result = await admin.query(
       `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
-    assert.equal(result.rows[0].balance, '90.00');
+    assert.equal(result.rows[0].balance, '100.00');
     result = await admin.query(
       `SELECT withdrawable_balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
-    assert.equal(result.rows[0].withdrawable_balance, '40.00');
+    assert.equal(result.rows[0].withdrawable_balance, '50.00');
     result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_trip_financial_ledger WHERE trip_id=71`);
     assert.equal(result.rows[0].n, 2);
     await a.query('BEGIN');
@@ -187,7 +215,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     result = await admin.query(
       `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
-    assert.equal(result.rows[0].balance, '90.00');
+    assert.equal(result.rows[0].balance, '100.00');
 
     // Only explicit confirmation of commission receipt clears the debt.
     await a.query('BEGIN');
