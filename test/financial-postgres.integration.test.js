@@ -60,7 +60,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     await admin.query('INSERT INTO mesh_passenger_profiles(account_id) VALUES (9)');
     await admin.query(`
       INSERT INTO mesh_trips(id,driver_id,fare_amount,status)
-      VALUES (71,9,100.00,'completed'),(72,9,100.00,'completed'),(73,9,100.00,'completed'),(74,9,100.00,'completed')
+      VALUES (71,9,100.00,'completed'),(72,9,100.00,'completed'),(73,9,100.00,'completed'),(74,9,100.00,'completed'),(75,9,100.00,'completed')
     `);
 
     const trip = id => ({
@@ -160,7 +160,32 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
       ...electronicTrip,
       settlement_recorded_at: new Date()
     });
+
     assert.equal(settledElectronicReplay.alreadySettled, true);
+
+    // Two admins racing to record the same electronic settlement must pay the
+    // driver once. The unique fare ledger reference serializes the competing insert.
+    const concurrentElectronicTrip = { ...trip(75), payment_method:'electronic' };
+    await a.query('BEGIN');
+    const firstElectronicSettlement = recordTripPayment(a, concurrentElectronicTrip);
+    await b.query('BEGIN');
+    const secondElectronicSettlement = recordTripPayment(b, concurrentElectronicTrip);
+    await a.query('COMMIT');
+    await firstElectronicSettlement;
+    const concurrentReplay = await secondElectronicSettlement;
+    await b.query('COMMIT');
+    assert.equal(concurrentReplay.alreadySettled, true);
+    result = await admin.query(
+      `SELECT balance,withdrawable_balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
+    );
+    assert.equal(result.rows[0].balance, '280.00');
+    assert.equal(result.rows[0].withdrawable_balance, '230.00');
+    result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_trip_financial_ledger WHERE trip_id=75`);
+    assert.equal(result.rows[0].n, 3);
+    result = await admin.query(
+      `SELECT count(*)::int AS n FROM ${schema}.mesh_driver_wallet_transactions WHERE reference_key='trip:75:driver-payout'`
+    );
+    assert.equal(result.rows[0].n, 1);
 
     // A failed outer transaction must undo ledger, wallet and transaction writes together.
     await a.query('BEGIN');
