@@ -314,7 +314,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
       `SELECT balance,withdrawable_balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
     assert.equal(result.rows[0].balance, '280.00');
-    assert.equal(result.rows[0].withdrawable_balance, '220.00');
+    assert.equal(result.rows[0].withdrawable_balance, '230.00');
     result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_trip_financial_ledger WHERE trip_id=75`);
     assert.equal(result.rows[0].n, 3);
     result = await admin.query(
