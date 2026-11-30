@@ -27,7 +27,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     await client.query('SET search_path TO ' + schema);
     return client;
   };
-  let a, b;
+  let a, b, result;
   try {
     await admin.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE');
     await admin.query('CREATE SCHEMA ' + schema);
@@ -143,7 +143,6 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
               (504,9,'driver','driver_withdrawal',10,'YER','wallet-request:504')`
     );
     a = await connect();
-    let result;
     // A driver with less than the commission owes the difference without a negative wallet.
     await admin.query(`
       UPDATE ${schema}.mesh_driver_wallet_accounts
