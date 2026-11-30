@@ -63,6 +63,10 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
       CREATE TABLE transactions_log (id BIGSERIAL PRIMARY KEY, passenger_id BIGINT);
       CREATE TABLE mesh_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT);
     `);
+    await admin.query("INSERT INTO mesh_accounts(id) VALUES (9),(10),(11)");
+    await admin.query("INSERT INTO mesh_driver_profiles(account_id) VALUES (9),(10),(11)");
+    await admin.query("INSERT INTO mesh_passenger_profiles(account_id) VALUES (9)");
+    await admin.query("INSERT INTO mesh_settings(setting_key,setting_value) VALUES ('default_currency','YER')");
 
     // Apply the complete repository migration chain in timestamp order to a clean schema.
     const migrationDirectory = path.join(__dirname, '../supabase/migrations');
@@ -82,9 +86,6 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
         target_id BIGINT, details JSONB NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
     `);
-    await admin.query('INSERT INTO mesh_accounts(id) VALUES (9),(10),(11)');
-    await admin.query('INSERT INTO mesh_driver_profiles(account_id) VALUES (9),(10),(11)');
-    await admin.query('INSERT INTO mesh_passenger_profiles(account_id) VALUES (9)');
     await admin.query(`
       INSERT INTO mesh_trips(id,driver_id,fare_amount,status)
       VALUES (71,9,100.00,'completed'),(72,9,100.00,'completed'),(73,9,100.00,'completed'),(74,9,100.00,'completed'),(75,9,100.00,'completed'),(76,10,100.00,'completed'),(77,11,100.00,'completed'),(78,11,100.00,'completed')
@@ -96,13 +97,18 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     });
 
     await admin.query(
-      `INSERT INTO ${schema}.mesh_driver_wallet_accounts(driver_id,currency_code,balance,withdrawable_balance)
-       VALUES(9,'YER',100.00,50.00)`
+      `UPDATE ${schema}.mesh_driver_wallet_accounts
+       SET balance=100.00,withdrawable_balance=50.00
+       WHERE driver_id=9 AND currency_code='YER'`
     );
-    await admin.query(
-      `INSERT INTO ${schema}.mesh_passenger_wallet_accounts(passenger_id,currency_code,balance)
-       VALUES(9,'YER',0)`
+    result = await admin.query(
+      `SELECT count(*)::int AS n FROM ${schema}.mesh_driver_wallet_accounts WHERE currency_code='YER'`
     );
+    assert.equal(result.rows[0].n,3,'Both seed migrations must provision every open driver wallet');
+    result = await admin.query(
+      `SELECT count(*)::int AS n FROM ${schema}.mesh_passenger_wallet_accounts WHERE passenger_id=9 AND currency_code='YER'`
+    );
+    assert.equal(result.rows[0].n,1,'The seed migrations must provision the passenger wallet');
     // Database-level checks must reject invalid wallet balances, including the pre-existing withdrawable >= 0 rule.
     await admin.query('BEGIN');
     await admin.query('SAVEPOINT wallet_constraint_test');
@@ -140,8 +146,9 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     let result;
     // A driver with less than the commission owes the difference without a negative wallet.
     await admin.query(`
-      INSERT INTO ${schema}.mesh_driver_wallet_accounts(driver_id,currency_code,balance,withdrawable_balance)
-      VALUES(10,'YER',5.00,5.00)
+      UPDATE ${schema}.mesh_driver_wallet_accounts
+      SET balance=5.00,withdrawable_balance=5.00
+      WHERE driver_id=10 AND currency_code='YER'
     `);
     await a.query('BEGIN');
     await recordCashTripCommission(a,{...trip(76),driver_id:10});
