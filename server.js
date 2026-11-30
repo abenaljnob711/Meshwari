@@ -15,6 +15,7 @@ const path = require('path');
 const identityStorage = require('./lib/identity-storage');
 const { recordCashTripCommission } = require('./lib/record-cash-trip-commission');
 const { recordTripPayment } = require('./lib/record-trip-payment');
+const { settleCashTripCommissionDebt } = require('./lib/settle-cash-trip-commission-debt');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -1199,6 +1200,37 @@ app.patch('/api/admin/trips/:id/payment',auth,role('admin'),asyncHandler(async(r
     await client.query('COMMIT');
     res.json({ok:true,trip:updated.rows[0],chatLocked:paymentStatus==='paid'});
   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+}));
+
+/* Admin confirms actual receipt of the driver's cash commission, separately from passenger fare collection. */
+app.patch('/api/admin/trips/:id/commission-payment',auth,role('admin'),asyncHandler(async(req,res)=>{
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||req.body?.collectionConfirmed!==true)
+    return res.status(400).json({error:'يجب تأكيد استلام عمولة مشواري نقداً'});
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const trip=await client.query('SELECT * FROM mesh_trips WHERE id=$1 FOR UPDATE',[id]);
+    if(!trip.rowCount){await client.query('ROLLBACK');return res.status(404).json({error:'الرحلة غير موجودة'});}
+    const t=trip.rows[0];
+    if(t.status!=='completed'||t.payment_method!=='cash'||t.payment_status!=='paid'){
+      await client.query('ROLLBACK');
+      return res.status(409).json({error:'يجب إكمال الرحلة وتأكيد أجرتها النقدية أولاً'});
+    }
+    const settlement=await settleCashTripCommissionDebt(client,t);
+    await client.query(
+      `INSERT INTO mesh_audit_logs(actor_id,action,target_id,details)
+       VALUES($1,'driver_cash_commission_received',$2,$3::jsonb)`,
+      [adminActorId(req),id,JSON.stringify({
+        commissionAmount:settlement.commissionAmount,
+        currencyCode:t.currency_code,
+        alreadySettled:settlement.alreadySettled
+      })]
+    );
+    await client.query('COMMIT');
+    res.json({ok:true,settlement});
+  }catch(error){await client.query('ROLLBACK');throw error;}
+  finally{client.release();}
 }));
 
 /* Driver submits a replacement vehicle. The currently approved vehicle remains in history. */
