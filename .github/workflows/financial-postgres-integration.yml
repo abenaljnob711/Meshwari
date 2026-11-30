@@ -15,7 +15,7 @@ on:
       - 'test/financial-postgres.integration.test.js'
       - '.github/workflows/financial-postgres-integration.yml'
   push:
-    branches: [main]
+    branches: [main, fix/financial-settlement-core-2026-11-29]
     paths:
       - 'lib/record-cash-trip-commission.js'
       - 'lib/record-cash-trip-commission.test.js'
