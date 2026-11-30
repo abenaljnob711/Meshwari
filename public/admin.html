@@ -251,7 +251,12 @@ async function loadOperationsMap(){
 setDirection();
 window.mwRefreshAdminTab=sessionStorage.getItem('mw_refresh_admin_tab')||'accounts';
 window.mwRefreshDirectoryRole=sessionStorage.getItem('mw_refresh_admin_directory')||'';
-Promise.resolve(token?dashboard():checkAdminStatus()).finally(()=>{
+const adminStartup=Promise.resolve().then(()=>token?dashboard():checkAdminStatus());
+let adminStartupTimer;
+Promise.race([adminStartup,new Promise(resolve=>{adminStartupTimer=setTimeout(()=>resolve('timeout'),15000)})]).then(result=>{
+ if(result==='timeout')showLogin(lang==='ar'?'استغرق الاتصال وقتاً أطول من المعتاد. تحقق من الإنترنت ثم حاول مجدداً.':'Connection is taking too long. Check your internet and try again.');
+}).finally(()=>{
+ clearTimeout(adminStartupTimer);
  sessionStorage.removeItem('mw_refresh_admin_tab');
  sessionStorage.removeItem('mw_refresh_admin_directory');
  window.hideMeshwariSplash();
