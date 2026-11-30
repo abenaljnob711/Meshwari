@@ -641,7 +641,7 @@ function changeLanguage(language) {
 }
 
 function applyTheme() {
-  const theme = localStorage.getItem('meshwari_theme') || 'dark';
+  const theme = localStorage.getItem('meshwari_theme') || 'light';
   document.body.classList.toggle('light', theme === 'light');
   updateThemeButton();
 }
