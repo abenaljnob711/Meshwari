@@ -113,7 +113,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     await admin.query('SAVEPOINT wallet_constraint_test');
     await assert.rejects(
       admin.query(`UPDATE ${schema}.mesh_driver_wallet_accounts SET withdrawable_balance=balance+1 WHERE driver_id=9 AND currency_code='YER'`),
-      /mesh_driver_wallet_accounts_withdrawable_lte_balance/
+      /mesh_driver_wallet_accounts_withdrawable_after_debt/
     );
     await admin.query('ROLLBACK TO SAVEPOINT wallet_constraint_test');
     await admin.query('RELEASE SAVEPOINT wallet_constraint_test');
