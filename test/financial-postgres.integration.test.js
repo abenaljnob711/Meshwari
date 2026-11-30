@@ -67,7 +67,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     // Apply the complete repository migration chain in timestamp order to a clean schema.
     const migrationDirectory = path.join(__dirname, '../supabase/migrations');
     const migrationFiles = fs.readdirSync(migrationDirectory)
-      .filter(name => /^\\d+.*\\.sql$/.test(name))
+      .filter(name => /^\d+.*\.sql$/.test(name))
       .sort();
     assert.equal(migrationFiles.length, 12, 'The integration test must cover every checked-in migration');
     for (const filename of migrationFiles) {
