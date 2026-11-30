@@ -194,6 +194,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
 
     // Two admins racing to record the same electronic settlement must pay the
     // driver once. The unique fare ledger reference serializes the competing insert.
+    b = await connect();
     const concurrentElectronicTrip = { ...trip(75), payment_method:'electronic' };
     await a.query('BEGIN');
     await recordTripPayment(a, concurrentElectronicTrip);
