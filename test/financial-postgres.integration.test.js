@@ -31,6 +31,18 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     await admin.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE');
     await admin.query('CREATE SCHEMA ' + schema);
     await admin.query('SET search_path TO ' + schema);
+    // Supabase provides these API roles; create them in this disposable PostgreSQL
+    // service so the production migration's privilege revocation is tested faithfully.
+    await admin.query(`
+      DO $ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+          CREATE ROLE anon NOLOGIN;
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+          CREATE ROLE authenticated NOLOGIN;
+        END IF;
+      END $;
+    `);
     await admin.query(`
       CREATE TABLE mesh_accounts (id BIGINT PRIMARY KEY);
       CREATE TABLE mesh_driver_profiles (
@@ -178,9 +190,14 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_driver_wallet_transactions WHERE driver_id=9`);
     assert.equal(result.rows[0].n, 4);
   } finally {
-    if (a) await a.end();
-    if (b) await b.end();
-    await admin.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE');
-    await admin.end();
+    // Always release open transactions first; a failed migration otherwise leaves
+    // the admin connection aborted and can hang cleanup until the CI timeout.
+    for (const client of [a, b, admin]) {
+      if (client) {
+        try { await client.query('ROLLBACK'); } catch (_) { /* no active transaction */ }
+      }
+    }
+    try { await admin.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE'); } catch (_) { /* preserve the original test failure */ }
+    await Promise.all([a, b, admin].filter(Boolean).map(client => client.end().catch(() => {})));
   }
 });
