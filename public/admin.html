@@ -321,7 +321,7 @@ function bindOperationsDestinationSearch(){
   clearTimeout(opsSearchTimer);const query=input.value.trim();
   if(query.length<2){results.hidden=true;results.innerHTML='';return}
   results.hidden=false;results.innerHTML='<div class="ops-search-message">جارٍ البحث عن الأماكن…</div>';
-  opsSearchTimer=setTimeout(()=>searchOperationsPlaces(query),450);
+  opsSearchTimer=setTimeout(()=>searchOperationsPlaces(query),1000);
  });
  input.addEventListener('keydown',event=>{
   if(event.key==='Escape'){results.hidden=true;input.blur()}
