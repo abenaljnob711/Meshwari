@@ -1831,10 +1831,23 @@ app.patch('/api/admin/geography/countries/:id', auth, role('admin'), asyncHandle
     if(!currency.rowCount)return res.status(404).json({error:'الدولة غير موجودة'});
     if(!currency.rows[0].is_active)return res.status(409).json({error:'فعّل عملة الدولة أولاً'});
   }
-  const result=await pool.query('UPDATE mesh_countries SET is_active=$2,updated_at=NOW() WHERE id=$1 RETURNING *',[id,active]);
-  if(!result.rowCount)return res.status(404).json({error:'الدولة غير موجودة'});
-  await audit(adminActorId(req),'geography_country_toggled',id,{is_active:active});
-  res.json({country:result.rows[0]});
+  const client=await pool.connect();
+  let country;
+  try{
+    await client.query('BEGIN');
+    const result=await client.query('UPDATE mesh_countries SET is_active=$2,updated_at=NOW() WHERE id=$1 RETURNING *',[id,active]);
+    if(!result.rowCount){await client.query('ROLLBACK');return res.status(404).json({error:'الدولة غير موجودة'});}
+    country=result.rows[0];
+    if(!active){
+      await client.query('UPDATE mesh_regions SET is_active=FALSE,updated_at=NOW() WHERE country_id=$1',[id]);
+      await client.query(`UPDATE mesh_cities SET is_active=FALSE,updated_at=NOW()
+        WHERE region_id IN (SELECT id FROM mesh_regions WHERE country_id=$1)`,[id]);
+    }
+    await client.query('COMMIT');
+  }catch(error){try{await client.query('ROLLBACK')}catch(_){}throw error}
+  finally{client.release()}
+  await audit(adminActorId(req),'geography_country_toggled',id,{is_active:active,cascadedDisable:!active});
+  res.json({country});
 }));
 
 app.post('/api/admin/geography/regions', auth, role('admin'), asyncHandler(async (req,res) => {
@@ -1858,10 +1871,19 @@ app.patch('/api/admin/geography/regions/:id', auth, role('admin'), asyncHandler(
     if(!parent.rowCount)return res.status(404).json({error:'المحافظة غير موجودة'});
     if(!parent.rows[0].is_active)return res.status(409).json({error:'فعّل الدولة أولاً'});
   }
-  const result=await pool.query('UPDATE mesh_regions SET is_active=$2,updated_at=NOW() WHERE id=$1 RETURNING *',[id,active]);
-  if(!result.rowCount)return res.status(404).json({error:'المحافظة غير موجودة'});
-  await audit(adminActorId(req),'geography_region_toggled',id,{is_active:active});
-  res.json({region:result.rows[0]});
+  const client=await pool.connect();
+  let region;
+  try{
+    await client.query('BEGIN');
+    const result=await client.query('UPDATE mesh_regions SET is_active=$2,updated_at=NOW() WHERE id=$1 RETURNING *',[id,active]);
+    if(!result.rowCount){await client.query('ROLLBACK');return res.status(404).json({error:'المحافظة غير موجودة'});}
+    region=result.rows[0];
+    if(!active)await client.query('UPDATE mesh_cities SET is_active=FALSE,updated_at=NOW() WHERE region_id=$1',[id]);
+    await client.query('COMMIT');
+  }catch(error){try{await client.query('ROLLBACK')}catch(_){}throw error}
+  finally{client.release()}
+  await audit(adminActorId(req),'geography_region_toggled',id,{is_active:active,cascadedDisable:!active});
+  res.json({region});
 }));
 
 app.post('/api/admin/geography/cities', auth, role('admin'), asyncHandler(async (req,res) => {
