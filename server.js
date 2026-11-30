@@ -1965,7 +1965,8 @@ app.get('/api/admin/financial-wallets', auth, role('admin'), asyncHandler(async(
        JOIN mesh_accounts a ON a.id=w.driver_id
        UNION ALL
        SELECT 'passenger' AS account_type,w.passenger_id AS account_id,a.full_name,
-        w.currency_code,w.balance,0::numeric AS withdrawable_balance,w.updated_at
+        w.currency_code,w.balance,0::numeric AS withdrawable_balance,
+        0::numeric AS commission_debt_balance,w.updated_at
        FROM mesh_passenger_wallet_accounts w
        JOIN mesh_accounts a ON a.id=w.passenger_id
        ORDER BY full_name,currency_code LIMIT 1000`
