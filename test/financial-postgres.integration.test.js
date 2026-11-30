@@ -223,7 +223,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     await admin.query('COMMIT');
 
 
-    // Cash collection settles the previously recorded commission debt exactly once.
+    // Cash collection confirms the fare but does not settle the commission debt.
     await a.query('BEGIN');
     const repeatedCashFare = await recordTripPayment(a, trip(71));
     await a.query('COMMIT');
