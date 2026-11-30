@@ -1960,7 +1960,7 @@ app.get('/api/admin/financial-wallets', auth, role('admin'), asyncHandler(async(
   try{
     const result=await pool.query(
       `SELECT 'driver' AS account_type,w.driver_id AS account_id,a.full_name,
-        w.currency_code,w.balance,w.withdrawable_balance,w.updated_at
+        w.currency_code,w.balance,w.withdrawable_balance,w.commission_debt_balance,w.updated_at
        FROM mesh_driver_wallet_accounts w
        JOIN mesh_accounts a ON a.id=w.driver_id
        UNION ALL
