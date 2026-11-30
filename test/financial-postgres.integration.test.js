@@ -119,14 +119,6 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     await admin.query('ROLLBACK TO SAVEPOINT passenger_balance_constraint_test');
     await admin.query('RELEASE SAVEPOINT passenger_balance_constraint_test');
 
-    await admin.query('SAVEPOINT ledger_immutability_test');
-    await assert.rejects(
-      admin.query(`UPDATE ${schema}.mesh_trip_financial_ledger SET amount=amount+1 WHERE trip_id=71`),
-      /Financial history is immutable/
-    );
-    await admin.query('ROLLBACK TO SAVEPOINT ledger_immutability_test');
-    await admin.query('RELEASE SAVEPOINT ledger_immutability_test');
-
     await admin.query(
       `INSERT INTO ${schema}.mesh_wallet_funding_requests
        (id,account_id,account_role,request_type,amount,currency_code,reference_key)
@@ -150,6 +142,14 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     assert.equal(result.rows[0].withdrawable_balance, '40.00');
     result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_trip_financial_ledger WHERE trip_id=71`);
     assert.equal(result.rows[0].n, 1);
+    await admin.query('SAVEPOINT ledger_immutability_test');
+    await assert.rejects(
+      admin.query(`UPDATE ${schema}.mesh_trip_financial_ledger SET amount=amount+1 WHERE trip_id=71`),
+      /Financial history is immutable/
+    );
+    await admin.query('ROLLBACK TO SAVEPOINT ledger_immutability_test');
+    await admin.query('RELEASE SAVEPOINT ledger_immutability_test');
+
 
     // Cash collection settles the previously recorded commission debt exactly once.
     await a.query('BEGIN');
