@@ -248,9 +248,9 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     assert.equal(result.rows[0].withdrawable_balance, '220.00');
     const rejectedWithdrawal = await admin.query(
       `UPDATE ${schema}.mesh_driver_wallet_accounts
-       SET balance=balance-200,withdrawable_balance=withdrawable_balance-200
+       SET balance=balance-300,withdrawable_balance=withdrawable_balance-300
        WHERE driver_id=9 AND currency_code='YER'
-         AND balance >= 200 AND withdrawable_balance >= 200
+         AND balance >= 300 AND withdrawable_balance >= 300
        RETURNING balance`
     );
     assert.equal(rejectedWithdrawal.rowCount, 0);
