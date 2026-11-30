@@ -92,7 +92,7 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     await admin.query('INSERT INTO mesh_passenger_profiles(account_id) VALUES (9)');
     await admin.query(`
       INSERT INTO mesh_trips(id,driver_id,fare_amount,status)
-      VALUES (71,9,100.00,'completed'),(72,9,100.00,'completed'),(73,9,100.00,'completed'),(74,9,100.00,'completed'),(75,9,100.00,'completed'),(76,10,100.00,'completed'),(77,11,100.00,'completed')
+      VALUES (71,9,100.00,'completed'),(72,9,100.00,'completed'),(73,9,100.00,'completed'),(74,9,100.00,'completed'),(75,9,100.00,'completed'),(76,10,100.00,'completed'),(77,11,100.00,'completed'),(78,11,100.00,'completed')
     `);
 
     const trip = id => ({
@@ -158,6 +158,30 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     assert.equal(result.rows[0].balance,'5.00');
     assert.equal(result.rows[0].withdrawable_balance,'0.00');
     assert.equal(result.rows[0].commission_debt_balance,'10.00');
+
+    // A later electronic payout must be released when the previously uncovered
+    // cash commission is physically received; otherwise funds stay locked forever.
+    await a.query('BEGIN');
+    await recordTripPayment(a,{...trip(78),driver_id:11,payment_method:'electronic'});
+    await a.query('COMMIT');
+    result = await admin.query(
+      `SELECT balance,withdrawable_balance,commission_debt_balance
+       FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=11 AND currency_code='YER'`
+    );
+    assert.equal(result.rows[0].balance,'90.00');
+    assert.equal(result.rows[0].withdrawable_balance,'80.00');
+    assert.equal(result.rows[0].commission_debt_balance,'10.00');
+
+    await a.query('BEGIN');
+    await settleCashTripCommissionDebt(a,{...trip(77),driver_id:11});
+    await a.query('COMMIT');
+    result = await admin.query(
+      `SELECT balance,withdrawable_balance,commission_debt_balance
+       FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=11 AND currency_code='YER'`
+    );
+    assert.equal(result.rows[0].balance,'90.00');
+    assert.equal(result.rows[0].withdrawable_balance,'90.00');
+    assert.equal(result.rows[0].commission_debt_balance,'0.00');
 
     // A zero-balance driver gets a wallet and records the commission liability safely.
     await a.query('BEGIN');
