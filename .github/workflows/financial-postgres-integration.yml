@@ -62,5 +62,9 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Check server syntax
+        run: node --check server.js
+      - name: Test PostgreSQL rate-limit store
+        run: node --test test/pg-rate-limit-store.test.js
       - name: Run real PostgreSQL integration test
         run: node --test test/financial-postgres.integration.test.js
