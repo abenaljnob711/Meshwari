@@ -7,6 +7,7 @@ const path = require('node:path');
 const { Client } = require('pg');
 const { recordCashTripCommission } = require('../lib/record-cash-trip-commission');
 const { recordTripPayment } = require('../lib/record-trip-payment');
+const { settleCashTripCommissionDebt } = require('../lib/settle-cash-trip-commission-debt');
 
 test('PostgreSQL migration, atomic settlement, rollback and concurrent idempotency', {
   skip: !process.env.TEST_DATABASE_URL && 'TEST_DATABASE_URL is not configured',
@@ -90,11 +91,11 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     result = await admin.query(
       `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
-    assert.equal(result.rows[0].balance, '100.00');
+    assert.equal(result.rows[0].balance, '90.00');
     result = await admin.query(
       `SELECT withdrawable_balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
-    assert.equal(result.rows[0].withdrawable_balance, '50.00');
+    assert.equal(result.rows[0].withdrawable_balance, '40.00');
     result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_trip_financial_ledger WHERE trip_id=71`);
     assert.equal(result.rows[0].n, 2);
     await a.query('BEGIN');
@@ -103,7 +104,24 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     result = await admin.query(
       `SELECT balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
     );
+    assert.equal(result.rows[0].balance, '90.00');
+
+    // Only explicit confirmation of commission receipt clears the debt.
+    await a.query('BEGIN');
+    const commissionReceipt = await settleCashTripCommissionDebt(a, trip(71));
+    await a.query('COMMIT');
+    assert.equal(commissionReceipt.alreadySettled, false);
+    result = await admin.query(
+      `SELECT balance,withdrawable_balance FROM ${schema}.mesh_driver_wallet_accounts WHERE driver_id=9 AND currency_code='YER'`
+    );
     assert.equal(result.rows[0].balance, '100.00');
+    assert.equal(result.rows[0].withdrawable_balance, '50.00');
+    await a.query('BEGIN');
+    const duplicateCommissionReceipt = await settleCashTripCommissionDebt(a, trip(71));
+    await a.query('COMMIT');
+    assert.equal(duplicateCommissionReceipt.alreadySettled, true);
+    result = await admin.query(`SELECT count(*)::int AS n FROM ${schema}.mesh_trip_financial_ledger WHERE trip_id=71`);
+    assert.equal(result.rows[0].n, 3);
 
     // Electronic collection records fare, commission and driver payout atomically.
     const electronicTrip = { ...trip(74), payment_method:'electronic' };
