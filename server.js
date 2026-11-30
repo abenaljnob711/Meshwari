@@ -1915,7 +1915,8 @@ app.patch('/api/admin/wallet-funding-requests/:id',auth,role('admin'),asyncHandl
         const wallet=await client.query(
           `UPDATE mesh_driver_wallet_accounts
            SET balance=balance-$1,withdrawable_balance=withdrawable_balance-$1,updated_at=NOW()
-           WHERE driver_id=$2 AND currency_code=$3 AND withdrawable_balance >= $1
+           WHERE driver_id=$2 AND currency_code=$3
+             AND withdrawable_balance >= $1 AND balance >= $1
            RETURNING balance`,
           [request.amount,request.account_id,request.currency_code]
         );
