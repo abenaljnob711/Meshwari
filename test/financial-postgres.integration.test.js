@@ -218,6 +218,18 @@ test('PostgreSQL migration, atomic settlement, rollback and concurrent idempoten
     assert.equal(result.rows[0].balance,'0.00');
     assert.equal(result.rows[0].withdrawable_balance,'0.00');
     assert.equal(result.rows[0].commission_debt_balance,'10.00');
+    // Refuse to settle a debt whose ledger currency does not match the trip.
+    await a.query('BEGIN');
+    await a.query(
+      `UPDATE ${schema}.mesh_trip_financial_ledger
+       SET currency_code='USD' WHERE trip_id=77 AND entry_type='cash_commission_debt'`
+    );
+    await assert.rejects(
+      settleCashTripCommissionDebt(a,{...trip(77),driver_id:11}),
+      /does not match the trip commission snapshot/
+    );
+    await a.query('ROLLBACK');
+
     // A later electronic payout must be released when the previously uncovered
     // cash commission is physically received; otherwise funds stay locked forever.
     await a.query('BEGIN');
