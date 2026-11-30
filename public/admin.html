@@ -138,7 +138,7 @@ async function loadFinancialSettings(){
  }catch(e){financeMsg.textContent=e.message}
  try{
   const d=await api('/admin/financial-wallets');
-  financeWallets.innerHTML=d.wallets.length?d.wallets.map(w=>`<article class="border-b py-3"><b>${esc(w.full_name||('Account #'+w.account_id))}</b><p class="muted text-xs">${w.account_type==='driver'?(lang==='ar'?'سائق':'Driver'):(lang==='ar'?'راكب':'Passenger')}</p><p>${esc(w.balance)} ${esc(w.currency_code)} · ${lang==='ar'?'المتاح للسحب':'Withdrawable'}: ${esc(w.withdrawable_balance)}</p></article>`).join(''):(lang==='ar'?'لا توجد محافظ مسجلة بعد':'No wallet accounts yet');
+  financeWallets.innerHTML=d.wallets.length?d.wallets.map(w=>`<article class="border-b py-3"><b>${esc(w.full_name||('Account #'+w.account_id))}</b><p class="muted text-xs">${w.account_type==='driver'?(lang==='ar'?'سائق':'Driver'):(lang==='ar'?'راكب':'Passenger')}</p><p>${esc(w.balance)} ${esc(w.currency_code)} · ${lang==='ar'?'المتاح للسحب':'Withdrawable'}: ${esc(w.withdrawable_balance)}</p>${w.account_type==='driver'?`<p class="muted">${lang==='ar'?'عمولة مستحقة لمشواري':'Commission due to Meshwari'}: ${esc(w.commission_debt_balance||'0.00')} ${esc(w.currency_code)}</p>`:''}</article>`).join(''):(lang==='ar'?'لا توجد محافظ مسجلة بعد':'No wallet accounts yet');
  }catch(e){financeWallets.textContent=e.message}
  await loadWalletFundingRequests();
 }
