@@ -9,14 +9,19 @@ const { recordCashTripCommission } = require('../lib/record-cash-trip-commission
 const { recordTripPayment } = require('../lib/record-trip-payment');
 
 test('PostgreSQL migration, atomic settlement, rollback and concurrent idempotency', {
-  skip: !process.env.TEST_DATABASE_URL && 'TEST_DATABASE_URL is not configured'
+  skip: !process.env.TEST_DATABASE_URL && 'TEST_DATABASE_URL is not configured',
+  timeout: 120000
 }, async () => {
   const schema = 'mesh_finance_ci';
   const admin = new Client({ connectionString: process.env.TEST_DATABASE_URL });
   await admin.connect();
+  await admin.query("SET statement_timeout = '15s'");
+  await admin.query("SET lock_timeout = '10s'");
   const connect = async () => {
     const client = new Client({ connectionString: process.env.TEST_DATABASE_URL });
     await client.connect();
+    await client.query("SET statement_timeout = '15s'");
+    await client.query("SET lock_timeout = '10s'");
     await client.query('SET search_path TO ' + schema);
     return client;
   };
