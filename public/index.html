@@ -173,7 +173,7 @@ main#app{padding:0 10px 12px;flex:1}
   </div>
   <div class="topbar-actions">
    <button class="top-mini-btn" type="button" onclick="refreshMeshwariPage(this)" title="تحديث">↻</button>
-   <button class="top-mini-btn" id="langBtn" type="button">EN</button>
+   
    <button class="top-mini-btn" id="themeBtn" type="button" aria-label="المظهر">☾</button>
   </div>
  </header>
@@ -296,12 +296,7 @@ document.getElementById('themeBtn').onclick=()=>{
  document.body.dataset.theme=theme;
  localStorage.setItem('mw_theme',theme);
 };
-document.getElementById('langBtn').onclick=()=>{
- lang=lang==='ar'?'en':'ar';
- localStorage.setItem('mw_lang',lang);
- setDir();
- switchPassengerTab(activeTab);
-};
+
 
 async function api(path,body,method='POST'){
  const controller=new AbortController();
@@ -710,6 +705,7 @@ function renderAccountSettingsSubscreen(){
   <div class="account-page-heading">${escapeHtml(t('settings'))}</div>
   <section class="mw-card">
    <button type="button" class="top-mini-btn mb-3" onclick="accountSectionMode='menu';renderAccountScreen()">← ${escapeHtml(t('back'))}</button>
+   <label class="block mb-3">${lang==='ar'?'لغة التطبيق':'App language'}<select id="passengerLanguage"><option value="ar">العربية</option><option value="en">English</option></select></label>
    <p class="muted small mb-2">${escapeHtml(t('lockNote'))}</p>
    <label>${escapeHtml(t('lockSettings'))}
     <select id="accountLockMethod">
@@ -726,6 +722,7 @@ function renderAccountSettingsSubscreen(){
    <button id="factoryResetButton" type="button" onclick="factoryReset()" class="account-menu-item danger-item" style="justify-content:center">${escapeHtml(t('factory'))}</button>
   </section>
  `;
+ const languageSelect=document.getElementById('passengerLanguage');if(languageSelect){languageSelect.value=lang;languageSelect.onchange=()=>{lang=languageSelect.value;localStorage.setItem('mw_lang',lang);setDir();switchPassengerTab('account');openAccountSettingsSubscreen()}}
  const lockMethodEl=document.getElementById('accountLockMethod');
  const lockFields=document.getElementById('accountLockFields');
  if(cfg)lockMethodEl.value=cfg.method;
