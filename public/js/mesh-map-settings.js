@@ -7,7 +7,6 @@
  let prefs=read();
  const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(prefs));window.dispatchEvent(new CustomEvent('meshwari:map-preferences-changed',{detail:{...prefs}}))}catch(e){console.warn('Map preferences could not be saved',e)}};
  const css=`
- #mwMapSettingsButton{position:fixed;z-index:1200;top:64px;inset-inline-start:12px;width:46px;height:46px;border:1px solid #ffffff88;border-radius:15px;background:#ffffffed;color:#10251d;box-shadow:0 4px 18px #0003;font-size:21px;font-weight:900}
  #mwMapSettingsPanel{position:fixed;z-index:1300;inset:0;background:#07111dcc;display:none;align-items:flex-end;justify-content:center;padding:12px;font-family:Tahoma,Arial,sans-serif}
  #mwMapSettingsPanel.open{display:flex}
  #mwMapSettingsPanel .mwms-sheet{width:min(560px,100%);max-height:88dvh;overflow:auto;background:#fff;color:#10251d;border-radius:22px;padding:18px;box-shadow:0 15px 50px #0006}
@@ -23,14 +22,11 @@
  #mwMapSettingsPanel .mwms-primary{background:#059669;color:#fff;flex:1}
  #mwMapSettingsPanel .mwms-secondary{background:#e5e7eb;color:#10251d}
  #mwMapSettingsPanel .mwms-disabled{opacity:.55}
- @media(min-width:760px){#mwMapSettingsPanel{align-items:center}#mwMapSettingsButton{top:72px}}
  `;
  function add(tag,attrs,parent,txt){const el=document.createElement(tag);Object.entries(attrs||{}).forEach(([k,v])=>el.setAttribute(k,v));if(txt!==undefined)el.textContent=txt;(parent||document.body).appendChild(el);return el}
  function option(value,label,selected,disabled){const o=document.createElement('option');o.value=value;o.textContent=label;o.selected=value===selected;if(disabled)o.disabled=true;return o}
  function build(){
-  if(document.getElementById('mwMapSettingsButton'))return;
   add('style',{id:'mwMapSettingsStyles'},document.head,css);
-  const btn=add('button',{id:'mwMapSettingsButton','aria-label':'إعدادات الخريطة','title':'إعدادات الخريطة','type':'button'},document.body,'⚙');
   const panel=add('div',{id:'mwMapSettingsPanel','role':'dialog','aria-modal':'true','aria-labelledby':'mwmsTitle'},document.body);
   const sheet=add('section',{class:'mwms-sheet'},panel);
   add('h2',{id:'mwmsTitle'},sheet,'إعدادات الخريطة والملاحة');
@@ -50,7 +46,6 @@
   test.addEventListener('click',()=>window.MeshwariMapSettings.speak(prefs.language==='ar'?'هذا اختبار للتوجيه الصوتي في مشواري':'This is a Meshwari voice guidance test.'));
   const close=add('button',{type:'button',class:'mwms-primary'},actions,'حفظ وإغلاق');
   close.addEventListener('click',()=>{save();panel.classList.remove('open')});
-  btn.addEventListener('click',()=>{panel.classList.add('open');});
   panel.addEventListener('click',e=>{if(e.target===panel)panel.classList.remove('open')});
   document.addEventListener('keydown',e=>{if(e.key==='Escape')panel.classList.remove('open')});
   applyOrientation();
