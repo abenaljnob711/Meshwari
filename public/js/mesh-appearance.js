@@ -137,3 +137,37 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 new MutationObserver(mount).observe(document.documentElement,{childList:true,subtree:true});
 window.mwOpenAppearanceSettings=open;
 })();
+/* Admin palette follows the selected mode; dark is the default, light only on explicit choice. */
+html[data-mw-mode="dark"] body .stat-card,
+html[data-mw-mode="dark"] body .work-panel,
+html[data-mw-mode="dark"] body .rail-card,
+html[data-mw-mode="dark"] body .directory-tools,
+html[data-mw-mode="dark"] body .directory-list>article{
+ background:linear-gradient(145deg,#0b2638,#071a2b)!important;color:#f4faff!important;border-color:#1c6c82!important;
+}
+html[data-mw-mode="dark"] body .stat-card small,
+html[data-mw-mode="dark"] body .stat-card strong,
+html[data-mw-mode="dark"] body .work-panel,
+html[data-mw-mode="dark"] body .rail-title,
+html[data-mw-mode="dark"] body .quick-card>b{color:#f4faff!important}
+html[data-mw-mode="dark"] body .tab,
+html[data-mw-mode="dark"] body .directory-filter,
+html[data-mw-mode="dark"] body .quick-card button,
+html[data-mw-mode="dark"] body .directory-back{background:#092b43!important;color:#dff6ff!important;border:1px solid #1b6a82!important}
+html[data-mw-mode="dark"] body .directory-filter.active,
+html[data-mw-mode="dark"] body button.primary,
+html[data-mw-mode="dark"] body .primary{background:#20d978!important;color:#031b19!important;border-color:#7affb5!important}
+html[data-mw-mode="light"] body .stat-card,
+html[data-mw-mode="light"] body .work-panel,
+html[data-mw-mode="light"] body .rail-card,
+html[data-mw-mode="light"] body .directory-tools,
+html[data-mw-mode="light"] body .directory-list>article{
+ background:#fff!important;color:#172033!important;border-color:#e5e7eb!important;
+}
+html[data-mw-mode="light"] body .tab,
+html[data-mw-mode="light"] body .directory-filter,
+html[data-mw-mode="light"] body .quick-card button,
+html[data-mw-mode="light"] body .directory-back{background:#f5f8fc!important;color:#172033!important;border:1px solid #dce5ee!important}
+html[data-mw-mode="light"] body .directory-filter.active,
+html[data-mw-mode="light"] body button.primary,
+html[data-mw-mode="light"] body .primary{background:#10b981!important;color:#fff!important}
