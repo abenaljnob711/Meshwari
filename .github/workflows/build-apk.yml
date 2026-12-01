@@ -94,8 +94,8 @@ jobs:
           fs.writeFileSync(file, html);
           NODE
           cp capacitor.admin.config.json build/admin/capacitor.config.json
-          cp mobile/admin-back-navigation.js admin-build/admin-back-navigation.js
-          npx esbuild admin-build/admin-back-navigation.js --bundle --format=iife --outfile=admin-build/admin-back-navigation-bundle.js
+          cp mobile/admin-back-navigation.js build/admin/admin-build/admin-back-navigation.js
+          npx esbuild build/admin/admin-build/admin-back-navigation.js --bundle --format=iife --outfile=build/admin/admin-build/admin-back-navigation-bundle.js
           node -e "const fs=require('fs');const p='build/admin/admin-build/index.html';let h=fs.readFileSync(p,'utf8');h=h.replace('</body>','<script src=\"admin-back-navigation-bundle.js\"></script></body>');fs.writeFileSync(p,h)"
       - name: Create Android projects and apply approved app icon
         shell: bash
