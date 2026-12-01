@@ -94,9 +94,6 @@ jobs:
           fs.writeFileSync(file, html);
           NODE
           cp capacitor.admin.config.json build/admin/capacitor.config.json
-          cp mobile/admin-back-navigation.js build/admin/admin-build/admin-back-navigation.js
-          (cd build/admin && npx esbuild admin-build/admin-back-navigation.js --bundle --format=iife --outfile=admin-build/admin-back-navigation-bundle.js)
-          node -e "const fs=require('fs');const p='build/admin/admin-build/index.html';let h=fs.readFileSync(p,'utf8');h=h.replace('</body>','<script src=\"admin-back-navigation-bundle.js\"></script></body>');fs.writeFileSync(p,h)"
       - name: Create Android projects and apply approved app icon
         shell: bash
         run: |
@@ -117,6 +114,10 @@ jobs:
             if [ "$app" != "admin" ]; then
               cp "$GITHUB_WORKSPACE/mobile/session-entry.js" "$webdir/session-entry.js"
               npx esbuild "$webdir/session-entry.js" --bundle --format=iife --outfile="$webdir/session-bundle.js"
+            else
+              cp "$GITHUB_WORKSPACE/mobile/admin-back-navigation.js" "$webdir/admin-back-navigation.js"
+              npx esbuild "$webdir/admin-back-navigation.js" --bundle --format=iife --outfile="$webdir/admin-back-navigation-bundle.js"
+              node -e "const fs=require('fs');const p='$webdir/index.html';let h=fs.readFileSync(p,'utf8');h=h.replace('</body>','<script src=\"admin-back-navigation-bundle.js\"></script></body>');fs.writeFileSync(p,h)"
             fi
             npx cap add android
             npx cap sync android
