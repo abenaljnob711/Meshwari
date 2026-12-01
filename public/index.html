@@ -725,7 +725,7 @@ function showAccountNotice(key){
  if(!box)return;
  const map={
   personal:'الاسم: '+(account?.full_name||'راكب مشواري')+' • الجوال: '+(account?.phone||'غير محدد'),
-  payment:'المستحقات المسجلة: '+Number(account?.customer_debt||0)+' ريال (ليست رصيد محفظة)',
+  payment:'المستحقات المسجلة: '+Number(account?.customer_debt||0)+' ريال (ليست رصيداً مالياً),
   support:'مركز الدعم متاح لخدمتك على مدار الساعة.'
  };
  box.textContent=map[key]||'';
