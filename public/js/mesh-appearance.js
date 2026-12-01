@@ -2,7 +2,7 @@
 'use strict';
 const KEY='mw_appearance_v1';
 const P={
- base:['#1e2a4a','#26385f','#10b981','#ffffff','#172033'],
+ base:['#1e2a4a','#26385f','#60a5fa','#ffffff','#172033'],
  white:['#344054','#475467','#667085','#ffffff','#1d2939'],
  red:['#7f1d1d','#991b1b','#dc2626','#ffffff','#301010'],
  blue:['#123b75','#1d4f91','#2563eb','#ffffff','#10233f'],
@@ -19,22 +19,22 @@ function save(){localStorage.setItem(KEY,JSON.stringify(s));localStorage.setItem
 function apply(){
  const p=P[s.palette]||P.base,d=s.mode==='dark';
  const v={
-  navy:p[0],navy2:p[1],green:p[2],
+  navy:p[0],navy2:p[1],green:p[2],active:'#10b981',
   bg:d?'#0d1412':p[3],card:d?'#15201c':p[3],
   fg:d?'#f3f4f6':p[4],heading:d?'#f3f4f6':p[0],
   muted:d?'#aab7ca':'#667085',line:d?'#263831':'#e5e7eb',
-  greenSoft:d?'#143628':p[2]+'20'
+  greenSoft:d?'#143628':'#dcfce7'
  };
  const root=document.documentElement;
  Object.entries(v).forEach(([k,x])=>root.style.setProperty('--mw-'+k,x));
  [
   ['--bg',v.bg],['--card',v.card],['--fg',v.fg],['--muted',v.muted],
-  ['--green',v.green],['--accent',v.green],['--primary',v.green],
-  ['--green-dark',v.green],['--primary-dark',v.green],
+  ['--green',v.active],['--accent',v.green],['--primary',v.green],
+  ['--green-dark',v.active],['--primary-dark',v.green],
   ['--green-soft',v.greenSoft],['--primary-soft',v.greenSoft],
   ['--border',v.line],['--line',v.line],['--surface',v.card],
   ['--soft',v.bg],['--navy',v.navy],['--navy2',v.navy2],
-  ['--header-bg',v.navy],['--gold',v.green],['--cyan',v.green]
+  ['--header-bg',v.navy],['--gold',v.active],['--cyan',v.green]
  ].forEach(([k,x])=>root.style.setProperty(k,x));
  root.dataset.mwMode=s.mode;root.dataset.mwPalette=s.palette;
  document.body.dataset.theme=s.mode;
@@ -51,9 +51,9 @@ body{background:var(--mw-bg)!important;color:var(--mw-fg)!important}
 .muted,.pickup-sub,.chat-sub,.vehicle-desc,.trip-type-sub{color:var(--mw-muted)!important}
 .passenger-bottom-nav{background:var(--mw-card)!important;border-color:var(--mw-line)!important}
 .passenger-nav-btn{color:var(--mw-muted)!important}
-.passenger-nav-btn.active{background:var(--mw-green)!important;color:#fff!important}
+.passenger-nav-btn.active{background:#10b981!important;color:#fff!important}
 .btn-trip-main,.dest-new-btn,.chat-now-btn,.count-pill,.vehicle-tag-pill,.verified-pill,.mw-map-settings button{background:var(--mw-green)!important;color:#fff!important}
-.vehicle-slide-card.active,.trip-type-card.active{border-color:var(--mw-green)!important;background:var(--mw-greenSoft)!important}
+.vehicle-slide-card.active,.trip-type-card.active{border-color:#10b981!important;background:var(--mw-greenSoft)!important}
 input:not([type=file]),select,textarea{background:var(--mw-card)!important;color:var(--mw-fg)!important;border-color:var(--mw-line)!important}
 .top-mini-btn{background:var(--mw-card)!important;color:var(--mw-fg)!important;border-color:var(--mw-line)!important}
 .mw-app-drawer{background:var(--mw-navy)!important;color:#fff!important}
@@ -61,7 +61,7 @@ input:not([type=file]),select,textarea{background:var(--mw-card)!important;color
 .mw-app-drawer .mw-app-drawer-head button{background:transparent!important}
 .mw-map-settings{background:var(--mw-bg)!important;color:var(--mw-fg)!important}
 .mw-map-settings h2{color:var(--mw-heading)!important}
-.account-menu-item{background:var(--mw-greenSoft)!important;color:var(--mw-fg)!important}
+.account-menu-item{background:var(--mw-card)!important;color:var(--mw-fg)!important}
 .account-menu-item.danger-item{background:var(--danger-soft,#fee2e2)!important;color:#dc2626!important}
 .notice{color:var(--mw-fg)}
 header,.admin-sidebar,.side-brand{background:var(--mw-navy)!important;color:#fff!important}
