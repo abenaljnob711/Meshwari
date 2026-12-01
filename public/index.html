@@ -119,7 +119,7 @@ main#app{padding:0 10px 12px;flex:1}
 .small{font-size:12px}
 
 /* Passenger 4-item bottom navigation matching screenshots */
-.passenger-bottom-nav{position:sticky;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:var(--card);border-top:1px solid var(--border);border-radius:22px 22px 0 0;padding:8px 8px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -4px 16px #0000000d}
+.passenger-bottom-nav{position:sticky;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;background:var(--card);border-top:1px solid var(--border);border-radius:22px 22px 0 0;padding:8px 8px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -4px 16px #0000000d}
 .passenger-nav-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:58px;padding:6px 4px;border-radius:16px;background:transparent;color:#4b5563;font-size:12px;font-weight:800}
 [data-theme=dark] .passenger-nav-btn{color:#9ca3af}
 .passenger-nav-btn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -206,6 +206,10 @@ body.mw-drawer-open{overflow:hidden}.passenger-page-back{position:fixed;z-index:
   <button type="button" class="passenger-nav-btn" data-tab="trips" onclick="switchPassengerTab('trips')">
    <svg viewBox="0 0 24 24"><path d="M5 17h14v-5l-2-5H7L5 12v5z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/></svg>
    <span>رحلاتي</span>
+  </button>
+  <button type="button" class="passenger-nav-btn" data-tab="wallet" onclick="switchPassengerTab('wallet')">
+   <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 9h18M16 14h2"/></svg>
+   <span>محفظتي</span>
   </button>
   <button type="button" class="passenger-nav-btn" data-tab="account" onclick="switchPassengerTab('account')">
    <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
