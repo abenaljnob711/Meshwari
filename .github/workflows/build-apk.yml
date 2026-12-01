@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - main
+      - feature/phase1-global-geography-2026-11-30
 
 permissions:
   contents: read
