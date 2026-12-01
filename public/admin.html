@@ -366,17 +366,23 @@ async function loadOperationsMap(){
    window.opsDestinationMarker=L.marker(point,{icon:redPin}).addTo(opsMap).bindPopup('الوجهة المحددة<br>'+point.lat.toFixed(6)+', '+point.lng.toFixed(6)).openPopup();
    const updated=document.getElementById('opsMapUpdated');if(updated)updated.textContent='الوجهة: '+point.lat.toFixed(5)+', '+point.lng.toFixed(5);
   });
-  if(navigator.geolocation&&window.opsLocationWatchId==null){
-   window.opsLocationWatchId=navigator.geolocation.watchPosition(function(position){
+  if(navigator.geolocation){
+   const showAdminCurrentPosition=function(position){
     const point=L.latLng(position.coords.latitude,position.coords.longitude);
     if(window.opsCurrentLocationMarker)window.opsCurrentLocationMarker.setLatLng(point);
     else window.opsCurrentLocationMarker=L.circleMarker(point,{radius:9,color:'#ffffff',weight:3,fillColor:'#2563eb',fillOpacity:1}).addTo(opsMap).bindPopup('موقعي الحالي');
     if(!window.opsHasCenteredOnUser){opsMap.setView(point,15,{animate:false});window.opsHasCenteredOnUser=true}
-    const updated=document.getElementById('opsMapUpdated');if(updated)updated.textContent='تم تحديث موقعك الآن';
-   },function(error){
-    const updated=document.getElementById('opsMapUpdated');if(updated)updated.textContent=error.code===1?'اسمح بالوصول إلى الموقع لإظهار الدائرة الزرقاء':'تعذر تحديث موقعك حالياً';
-   },{enableHighAccuracy:true,maximumAge:3000,timeout:20000});
-  }else if(!navigator.geolocation){if(status)status.textContent='المتصفح لا يدعم تحديد الموقع'}
+    const updated=document.getElementById('opsMapUpdated');if(updated)updated.textContent='تم تحديد موقعك الحالي';
+   };
+   const showAdminLocationError=function(error){
+    const updated=document.getElementById('opsMapUpdated');
+    if(updated)updated.textContent=error.code===1?'اسمح للتطبيق بالموقع من أذونات الهاتف لإظهار الدائرة الزرقاء':error.code===2?'تعذر تحديد الموقع؛ فعّل GPS وتأكد من دقة الموقع':'انتهت مهلة تحديد الموقع؛ حاول مجدداً';
+   };
+   if(window.opsLocationWatchId==null){
+    navigator.geolocation.getCurrentPosition(showAdminCurrentPosition,showAdminLocationError,{enableHighAccuracy:true,maximumAge:0,timeout:25000});
+    window.opsLocationWatchId=navigator.geolocation.watchPosition(showAdminCurrentPosition,showAdminLocationError,{enableHighAccuracy:true,maximumAge:2000,timeout:30000});
+   }
+  }else if(status){status.textContent='هذا الجهاز لا يدعم تحديد الموقع'}
   setTimeout(()=>opsMap&&opsMap.invalidateSize(),150);
  }
  try{
