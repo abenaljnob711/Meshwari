@@ -11,19 +11,20 @@ const P={
  orange:['#7c2d12','#9a3412','#ea580c','#ffffff','#3b2115']
 };
 const names={base:'الأساسي (كحلي وأخضر)',white:'أبيض',red:'أحمر',blue:'أزرق',green:'أخضر',purple:'بنفسجي',orange:'برتقالي'};
-let s={palette:'base',mode:localStorage.getItem('mw_theme')||'light'};
+let s={palette:'base',mode:localStorage.getItem('mw_theme')||'dark'};
 try{s=Object.assign(s,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
 if(!P[s.palette])s.palette='base';
 if(!['light','dark'].includes(s.mode))s.mode='light';
 function save(){localStorage.setItem(KEY,JSON.stringify(s));localStorage.setItem('mw_theme',s.mode)}
 function apply(){
  const p=P[s.palette]||P.base,d=s.mode==='dark';
+ const isAdmin=document.title.includes('إدارة مشواري')||location.pathname.endsWith('/admin.html');
  const v={
-  navy:p[0],navy2:p[1],green:p[2],active:'#10b981',
-  bg:d?'#0d1412':p[3],card:d?'#15201c':p[3],
-  fg:d?'#f3f4f6':p[4],heading:d?'#f3f4f6':p[0],
-  muted:d?'#aab7ca':'#667085',line:d?'#263831':'#e5e7eb',
-  greenSoft:d?'#143628':'#dcfce7'
+  navy:d&&isAdmin?'#020d1b':p[0],navy2:d&&isAdmin?'#09283e':p[1],green:p[2],active:'#10b981',
+  bg:d?(isAdmin?'#020d1b':'#0d1412'):p[3],card:d?(isAdmin?'#071b2c':'#15201c'):p[3],
+  fg:d?(isAdmin?'#f4f8ff':'#f3f4f6'):p[4],heading:d?(isAdmin?'#f4faff':'#f3f4f6'):p[0],
+  muted:d?(isAdmin?'#b6c9d7':'#aab7ca'):'#667085',line:d?(isAdmin?'#1c6178':'#263831'):'#e5e7eb',
+  greenSoft:d?(isAdmin?'#0b3448':'#143628'):'#dcfce7'
  };
  const root=document.documentElement;
  Object.entries(v).forEach(([k,x])=>root.style.setProperty('--mw-'+k,x));
