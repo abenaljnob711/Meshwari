@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - main
+      - feature/phase1-global-geography-2026-11-30
 
 permissions:
   contents: read
@@ -100,7 +101,7 @@ jobs:
           for app in passenger driver admin; do
             cd "$GITHUB_WORKSPACE/build/$app"
             cat > package.json <<'EOF'
-          {"name":"meshwari-mobile","version":"1.0.0","private":true,"dependencies":{"@capacitor/core":"7.4.3","@capacitor/android":"7.4.3","@capacitor/preferences":"7.0.1"},"devDependencies":{"@capacitor/cli":"7.4.3","esbuild":"0.25.5","sharp":"^0.34.3"}}
+          {"name":"meshwari-mobile","version":"1.0.0","private":true,"dependencies":{"@capacitor/core":"7.4.3","@capacitor/android":"7.4.3","@capacitor/preferences":"7.0.1","@capacitor/app":"7.0.1"},"devDependencies":{"@capacitor/cli":"7.4.3","esbuild":"0.25.5","sharp":"^0.34.3"}}
           EOF
             npm install --no-audit --no-fund
             if [ "$app" = "passenger" ]; then
@@ -113,6 +114,10 @@ jobs:
             if [ "$app" != "admin" ]; then
               cp "$GITHUB_WORKSPACE/mobile/session-entry.js" "$webdir/session-entry.js"
               npx esbuild "$webdir/session-entry.js" --bundle --format=iife --outfile="$webdir/session-bundle.js"
+            else
+              cp "$GITHUB_WORKSPACE/mobile/admin-back-navigation.js" "$webdir/admin-back-navigation.js"
+              npx esbuild "$webdir/admin-back-navigation.js" --bundle --format=iife --outfile="$webdir/admin-back-navigation-bundle.js"
+              node -e "const fs=require('fs');const p='$webdir/index.html';let h=fs.readFileSync(p,'utf8');h=h.replace('</body>','<script src=\"admin-back-navigation-bundle.js\"></script></body>');fs.writeFileSync(p,h)"
             fi
             npx cap add android
             npx cap sync android

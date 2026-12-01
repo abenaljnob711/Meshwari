@@ -13,6 +13,7 @@ const rateLimit = require('express-rate-limit');
 const PgRateLimitStore = require('./lib/pg-rate-limit-store');
 const path = require('path');
 const identityStorage = require('./lib/identity-storage');
+const geographyValidation = require('./lib/geography-validation');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -1746,6 +1747,173 @@ app.get('/api/admin/operations/driver-locations', auth, role('admin'), asyncHand
  ORDER BY d.location_updated_at DESC LIMIT 200
  `);
  res.set('Cache-Control','no-store');res.json({drivers:result.rows});
+}));
+
+/* Public active geography catalog. Inactive parents hide their descendants. */
+app.get('/api/geography', asyncHandler(async (req, res) => {
+  const [currencies, countries, regions, cities] = await Promise.all([
+    pool.query("SELECT id,code,name_ar,name_en,minor_unit FROM mesh_currencies WHERE is_active=TRUE ORDER BY code"),
+    pool.query("SELECT id,iso2,name_ar,name_en,currency_id FROM mesh_countries WHERE is_active=TRUE ORDER BY name_ar"),
+    pool.query(`SELECT r.id,r.country_id,r.code,r.name_ar,r.name_en
+      FROM mesh_regions r JOIN mesh_countries c ON c.id=r.country_id
+      WHERE r.is_active=TRUE AND c.is_active=TRUE ORDER BY r.name_ar`),
+    pool.query(`SELECT ci.id,ci.region_id,ci.name_ar,ci.name_en
+      FROM mesh_cities ci JOIN mesh_regions r ON r.id=ci.region_id
+      JOIN mesh_countries c ON c.id=r.country_id
+      WHERE ci.is_active=TRUE AND r.is_active=TRUE AND c.is_active=TRUE
+      ORDER BY ci.name_ar`)
+  ]);
+  res.set('Cache-Control','public, max-age=60');
+  res.json({currencies:currencies.rows,countries:countries.rows,regions:regions.rows,cities:cities.rows});
+}));
+
+/* Owner-only geography administration: all writes are audited and reversible via activation flags. */
+app.get('/api/admin/geography/catalog', auth, role('admin'), asyncHandler(async (req,res) => {
+  const [currencies,countries,regions,cities] = await Promise.all([
+    pool.query('SELECT * FROM mesh_currencies ORDER BY code'),
+    pool.query(`SELECT c.*,cu.code AS currency_code,cu.name_ar AS currency_name_ar
+      FROM mesh_countries c JOIN mesh_currencies cu ON cu.id=c.currency_id ORDER BY c.name_ar`),
+    pool.query(`SELECT r.*,c.name_ar AS country_name_ar,c.iso2
+      FROM mesh_regions r JOIN mesh_countries c ON c.id=r.country_id ORDER BY c.name_ar,r.name_ar`),
+    pool.query(`SELECT ci.*,r.name_ar AS region_name_ar,c.name_ar AS country_name_ar
+      FROM mesh_cities ci JOIN mesh_regions r ON r.id=ci.region_id
+      JOIN mesh_countries c ON c.id=r.country_id ORDER BY c.name_ar,r.name_ar,ci.name_ar`)
+  ]);
+  res.set('Cache-Control','no-store');
+  res.json({currencies:currencies.rows,countries:countries.rows,regions:regions.rows,cities:cities.rows});
+}));
+
+app.post('/api/admin/geography/currencies', auth, role('admin'), asyncHandler(async (req,res) => {
+  const value=geographyValidation.currencyPayload(req.body);
+  if(!value)return res.status(400).json({error:'بيانات العملة غير صحيحة؛ تحقق من الرمز والاسم وعدد المنازل العشرية'});
+  const result=await pool.query(`INSERT INTO mesh_currencies(code,name_ar,name_en,minor_unit)
+    VALUES($1,$2,$3,$4) ON CONFLICT(code) DO NOTHING RETURNING *`,
+    [value.code,value.nameAr,value.nameEn,value.minorUnit]);
+  if(!result.rowCount)return res.status(409).json({error:'رمز العملة مسجل مسبقاً'});
+  await audit(adminActorId(req),'geography_currency_created',result.rows[0].id,{code:value.code});
+  res.status(201).json({currency:result.rows[0]});
+}));
+
+app.patch('/api/admin/geography/currencies/:id', auth, role('admin'), asyncHandler(async (req,res) => {
+  const id=geographyValidation.positiveId(req.params.id);
+  if(!id)return res.status(400).json({error:'معرف العملة غير صحيح'});
+  const active=req.body?.is_active;
+  if(typeof active!=='boolean')return res.status(400).json({error:'حالة التفعيل غير صحيحة'});
+  if(!active){
+    const used=await pool.query('SELECT 1 FROM mesh_countries WHERE currency_id=$1 AND is_active=TRUE LIMIT 1',[id]);
+    if(used.rowCount)return res.status(409).json({error:'لا يمكن تعطيل عملة مرتبطة بدولة مفعلة؛ عطّل الدولة أولاً'});
+  }
+  const result=await pool.query('UPDATE mesh_currencies SET is_active=$2,updated_at=NOW() WHERE id=$1 RETURNING *',[id,active]);
+  if(!result.rowCount)return res.status(404).json({error:'العملة غير موجودة'});
+  await audit(adminActorId(req),'geography_currency_toggled',id,{is_active:active});
+  res.json({currency:result.rows[0]});
+}));
+
+app.post('/api/admin/geography/countries', auth, role('admin'), asyncHandler(async (req,res) => {
+  const value=geographyValidation.countryPayload(req.body);
+  if(!value)return res.status(400).json({error:'بيانات الدولة غير صحيحة'});
+  const currency=await pool.query('SELECT id FROM mesh_currencies WHERE id=$1 AND is_active=TRUE',[value.currencyId]);
+  if(!currency.rowCount)return res.status(400).json({error:'اختر عملة مفعلة'});
+  const result=await pool.query(`INSERT INTO mesh_countries(iso2,name_ar,name_en,currency_id)
+    VALUES($1,$2,$3,$4) ON CONFLICT(iso2) DO NOTHING RETURNING *`,
+    [value.iso2,value.nameAr,value.nameEn,value.currencyId]);
+  if(!result.rowCount)return res.status(409).json({error:'رمز الدولة مسجل مسبقاً'});
+  await audit(adminActorId(req),'geography_country_created',result.rows[0].id,{iso2:value.iso2});
+  res.status(201).json({country:result.rows[0]});
+}));
+
+app.patch('/api/admin/geography/countries/:id', auth, role('admin'), asyncHandler(async (req,res) => {
+  const id=geographyValidation.positiveId(req.params.id),active=req.body?.is_active;
+  if(!id||typeof active!=='boolean')return res.status(400).json({error:'بيانات الدولة غير صحيحة'});
+  if(active){
+    const currency=await pool.query(`SELECT cu.is_active FROM mesh_countries c
+      JOIN mesh_currencies cu ON cu.id=c.currency_id WHERE c.id=$1`,[id]);
+    if(!currency.rowCount)return res.status(404).json({error:'الدولة غير موجودة'});
+    if(!currency.rows[0].is_active)return res.status(409).json({error:'فعّل عملة الدولة أولاً'});
+  }
+  const client=await pool.connect();
+  let country;
+  try{
+    await client.query('BEGIN');
+    const result=await client.query('UPDATE mesh_countries SET is_active=$2,updated_at=NOW() WHERE id=$1 RETURNING *',[id,active]);
+    if(!result.rowCount){await client.query('ROLLBACK');return res.status(404).json({error:'الدولة غير موجودة'});}
+    country=result.rows[0];
+    if(!active){
+      await client.query('UPDATE mesh_regions SET is_active=FALSE,updated_at=NOW() WHERE country_id=$1',[id]);
+      await client.query(`UPDATE mesh_cities SET is_active=FALSE,updated_at=NOW()
+        WHERE region_id IN (SELECT id FROM mesh_regions WHERE country_id=$1)`,[id]);
+    }
+    await client.query('COMMIT');
+  }catch(error){try{await client.query('ROLLBACK')}catch(_){}throw error}
+  finally{client.release()}
+  await audit(adminActorId(req),'geography_country_toggled',id,{is_active:active,cascadedDisable:!active});
+  res.json({country});
+}));
+
+app.post('/api/admin/geography/regions', auth, role('admin'), asyncHandler(async (req,res) => {
+  const value=geographyValidation.regionPayload(req.body);
+  if(!value)return res.status(400).json({error:'بيانات المحافظة أو المنطقة غير صحيحة'});
+  const parent=await pool.query('SELECT id FROM mesh_countries WHERE id=$1',[value.countryId]);
+  if(!parent.rowCount)return res.status(400).json({error:'الدولة المحددة غير موجودة'});
+  const result=await pool.query(`INSERT INTO mesh_regions(country_id,code,name_ar,name_en)
+    VALUES($1,$2,$3,$4) RETURNING *`,
+    [value.countryId,value.code,value.nameAr,value.nameEn]);
+  await audit(adminActorId(req),'geography_region_created',result.rows[0].id,{country_id:value.countryId});
+  res.status(201).json({region:result.rows[0]});
+}));
+
+app.patch('/api/admin/geography/regions/:id', auth, role('admin'), asyncHandler(async (req,res) => {
+  const id=geographyValidation.positiveId(req.params.id),active=req.body?.is_active;
+  if(!id||typeof active!=='boolean')return res.status(400).json({error:'بيانات المحافظة غير صحيحة'});
+  if(active){
+    const parent=await pool.query(`SELECT c.is_active FROM mesh_regions r
+      JOIN mesh_countries c ON c.id=r.country_id WHERE r.id=$1`,[id]);
+    if(!parent.rowCount)return res.status(404).json({error:'المحافظة غير موجودة'});
+    if(!parent.rows[0].is_active)return res.status(409).json({error:'فعّل الدولة أولاً'});
+  }
+  const client=await pool.connect();
+  let region;
+  try{
+    await client.query('BEGIN');
+    const result=await client.query('UPDATE mesh_regions SET is_active=$2,updated_at=NOW() WHERE id=$1 RETURNING *',[id,active]);
+    if(!result.rowCount){await client.query('ROLLBACK');return res.status(404).json({error:'المحافظة غير موجودة'});}
+    region=result.rows[0];
+    if(!active)await client.query('UPDATE mesh_cities SET is_active=FALSE,updated_at=NOW() WHERE region_id=$1',[id]);
+    await client.query('COMMIT');
+  }catch(error){try{await client.query('ROLLBACK')}catch(_){}throw error}
+  finally{client.release()}
+  await audit(adminActorId(req),'geography_region_toggled',id,{is_active:active,cascadedDisable:!active});
+  res.json({region});
+}));
+
+app.post('/api/admin/geography/cities', auth, role('admin'), asyncHandler(async (req,res) => {
+  const value=geographyValidation.cityPayload(req.body);
+  if(!value)return res.status(400).json({error:'بيانات المدينة غير صحيحة'});
+  const parent=await pool.query('SELECT id FROM mesh_regions WHERE id=$1',[value.regionId]);
+  if(!parent.rowCount)return res.status(400).json({error:'المحافظة المحددة غير موجودة'});
+  const result=await pool.query(`INSERT INTO mesh_cities(region_id,name_ar,name_en)
+    VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING *`,
+    [value.regionId,value.nameAr,value.nameEn]);
+  if(!result.rowCount)return res.status(409).json({error:'المدينة مسجلة مسبقاً في هذه المحافظة'});
+  await audit(adminActorId(req),'geography_city_created',result.rows[0].id,{region_id:value.regionId});
+  res.status(201).json({city:result.rows[0]});
+}));
+
+app.patch('/api/admin/geography/cities/:id', auth, role('admin'), asyncHandler(async (req,res) => {
+  const id=geographyValidation.positiveId(req.params.id),active=req.body?.is_active;
+  if(!id||typeof active!=='boolean')return res.status(400).json({error:'بيانات المدينة غير صحيحة'});
+  if(active){
+    const parent=await pool.query(`SELECT r.is_active AS region_active,c.is_active AS country_active
+      FROM mesh_cities ci JOIN mesh_regions r ON r.id=ci.region_id
+      JOIN mesh_countries c ON c.id=r.country_id WHERE ci.id=$1`,[id]);
+    if(!parent.rowCount)return res.status(404).json({error:'المدينة غير موجودة'});
+    if(!parent.rows[0].country_active||!parent.rows[0].region_active)
+      return res.status(409).json({error:'فعّل الدولة والمحافظة أولاً'});
+  }
+  const result=await pool.query('UPDATE mesh_cities SET is_active=$2,updated_at=NOW() WHERE id=$1 RETURNING *',[id,active]);
+  if(!result.rowCount)return res.status(404).json({error:'المدينة غير موجودة'});
+  await audit(adminActorId(req),'geography_city_toggled',id,{is_active:active});
+  res.json({city:result.rows[0]});
 }));
 
 /* Administration overview */
