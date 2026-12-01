@@ -3,133 +3,475 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="مشواري"><meta name="theme-color" content="#020d1b">
-<title>مشواري - تطبيق النقل الذكي</title><script src="https://cdn.tailwindcss.com"></script>
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="مشواري"><meta name="theme-color" content="#10b981">
+<title>مشواري - واجهة الراكب</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""><script src="https://cdn.tailwindcss.com"></script>
 <style>
-:root{--bg:#f4f7f6;--card:#fff;--fg:#10251d;--muted:#64756e;--accent:#e9b949;--green:#064e3b}[data-theme=dark]{--bg:#07110e;--card:#101e19;--fg:#effff7;--muted:#a6b8af;--accent:#f3c34f;--green:#063e30}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:Tahoma,Arial,sans-serif}.card{background:var(--card);border:1px solid #80958a33;border-radius:18px;padding:16px}input:not([type=file]),select,textarea{display:block;width:100%;min-width:0;min-height:52px;padding:14px 15px;font-size:16px;line-height:1.4;border:1px solid #80958a77;border-radius:12px;background:var(--card);color:var(--fg);margin-top:8px;margin-bottom:8px}label{display:block;width:100%;font-size:14px;margin-top:12px}form{width:100%}form>label{width:100%}input[type=file]{display:none}button{border:0;border-radius:12px;padding:13px;font-weight:bold;cursor:pointer}.primary{background:var(--green);color:white}.gold{background:var(--accent);color:#17251e}.danger{background:#b91c1c;color:#fff}.muted{color:var(--muted)}.wrap{max-width:520px;min-height:100dvh;margin:auto;background:var(--bg);display:flex;flex-direction:column}header{background:#063d30;color:white;padding:18px;position:sticky;top:0;z-index:2}main{padding:15px;flex:1}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:9px}.notice{padding:11px;border-radius:10px;background:#e9b94922;margin:10px 0;font-size:13px}.hidden{display:none!important}label{display:block;font-size:13px;margin-top:9px}.small{font-size:12px}.upload-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px}.upload-actions button{min-height:48px;font-size:14px}.upload-name{display:block;min-height:20px;margin-top:7px;overflow-wrap:anywhere}.grid2{grid-template-columns:repeat(2,minmax(0,1fr))}@media(max-width:360px){.upload-actions{grid-template-columns:1fr}}
-
-/* Global touch ripple for every button, including buttons rendered dynamically. */
-button{position:relative;overflow:hidden;isolation:isolate;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:filter .12s ease,transform .12s ease}
-button:active{filter:brightness(.88);transform:scale(.985)}
-.ripple-wave{position:absolute;z-index:5;pointer-events:none;border-radius:50%;background:rgba(255,255,255,.48);transform:translate(-50%,-50%) scale(0);animation:meshButtonRipple .58s ease-out forwards}
+:root{--bg:#f2f3f5;--card:#ffffff;--fg:#111827;--muted:#6b7280;--accent:#10b981;--green:#10b981;--green-dark:#059669;--green-soft:#dcfce7;--border:#e5e7eb;--danger:#ef4444;--danger-soft:#fee2e2}
+[data-theme=dark]{--bg:#0d1412;--card:#15201c;--fg:#f3f4f6;--muted:#9ca3af;--accent:#10b981;--green:#10b981;--green-dark:#059669;--green-soft:#143628;--border:#263831;--danger:#f87171;--danger-soft:#3b1619}
+*{box-sizing:border-box}
+html,body{min-height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:Tahoma,Arial,sans-serif;overscroll-behavior-y:contain}
+input:not([type=file]),select,textarea{display:block;width:100%;min-width:0;min-height:48px;padding:12px 14px;font-size:15px;line-height:1.4;border:1px solid var(--border);border-radius:14px;background:var(--card);color:var(--fg);margin-top:6px;margin-bottom:8px}
+label{display:block;width:100%;font-size:13px;font-weight:700;margin-top:10px;color:var(--fg)}
+form{width:100%}
+input[type=file]{display:none}
+button{position:relative;overflow:hidden;isolation:isolate;touch-action:manipulation;-webkit-tap-highlight-color:transparent;border:0;border-radius:14px;padding:11px 14px;font-weight:800;cursor:pointer;transition:filter .12s ease,transform .12s ease}
+button:active{filter:brightness(.92);transform:scale(.985)}
+.ripple-wave{position:absolute;z-index:5;pointer-events:none;border-radius:50%;background:rgba(255,255,255,.45);transform:translate(-50%,-50%) scale(0);animation:meshButtonRipple .55s ease-out forwards}
 @keyframes meshButtonRipple{to{transform:translate(-50%,-50%) scale(1);opacity:0}}
 
-/* Meshwari unified visual identity — based on the approved passenger registration reference */
-:root{--bg:#020d1b;--card:#071b2c;--fg:#f4f8ff;--muted:#b6c9d7;--accent:#13c8ed;--green:#20d978}
-[data-theme="dark"]{--bg:#020d1b;--card:#071b2c;--fg:#f4f8ff;--muted:#b6c9d7;--accent:#13c8ed;--green:#20d978}
-[data-theme="light"]{--bg:#061629;--card:#0b2235;--fg:#f4f8ff;--muted:#c0d0dc;--accent:#16c8ee;--green:#20d978}
-html,body{min-height:100%;background:#020d1b!important;color:#f4f8ff!important;font-family:Tahoma,Arial,sans-serif}
-.wrap{max-width:560px;min-height:100dvh;background:radial-gradient(ellipse at 50% 28%,#0b2a3d 0%,#041629 55%,#020b18 100%);border-left:1px solid #00c7d866;border-right:1px solid #00c7d866;box-shadow:0 0 35px #00d5e51c}
-.mesh-header{height:178px;position:relative;display:flex;align-items:flex-start;justify-content:flex-end;padding:18px 18px 0;background:linear-gradient(180deg,#020b18,#04182b);border-bottom:3px solid transparent;border-image:linear-gradient(90deg,#20e878,#13c8ed,#20e878) 1;overflow:hidden}
-.mesh-brand-art{position:absolute;inset:0;background-image:url('/assets/mesh-header.jpg');background-repeat:no-repeat;background-position:left center;background-size:auto 100%;pointer-events:none}
-.mesh-header-actions{position:relative;z-index:2;display:flex;gap:8px;margin-right:0}
-.mesh-header-actions button{background:#071b2dcc!important;color:#f4fbff!important;border:1px solid #7894a866;border-radius:30px;min-width:44px;min-height:42px;padding:8px 13px;box-shadow:0 0 12px #00d5e51a}
-main#app{padding:14px 14px 18px;flex:1}
-.card{background:linear-gradient(145deg,#0b2638f2,#071a2bf5)!important;border:1px solid #00d5d477!important;border-radius:24px!important;padding:20px!important;box-shadow:inset 0 0 18px #00d5e511,0 0 16px #00d5e511!important;color:#f4f8ff!important}
-.card>h2{background:linear-gradient(110deg,#09283c,#0b3147);border:1px solid #00cde866;border-radius:16px;padding:16px 12px;color:#f8fbff;font-size:20px!important;text-align:center;box-shadow:inset 0 0 14px #00cde822}
-.card>h2::first-letter{color:#13c8ed}.role-icon{display:inline-block;margin-left:10px;font-size:25px;vertical-align:middle}.role-name{color:#13c8ed}
-.card p,.card label,.card h3,.muted{color:#d7e6f0!important}
-form label{position:relative;font-size:15px!important;color:#eaf5fb!important;margin-top:13px!important}
-form label>input:not([type=file]),form label>select,form input:not([type=file]),form select{background:linear-gradient(120deg,#102c40,#0b2235)!important;border:2px solid #536f8099!important;border-radius:17px!important;color:#f6fbff!important;min-height:58px!important;padding:13px 18px!important;font-size:17px!important;box-shadow:inset 0 2px 10px #0003!important}
-form input::placeholder{color:#b9cbd7!important;opacity:1}
-.grid2:has(#country){direction:ltr;gap:10px}
-#country{direction:ltr;text-align:left}
-#phone{direction:rtl;text-align:right}
-.upload-actions{direction:ltr;gap:12px;margin-top:12px}
-.upload-actions button{min-height:54px!important;border-radius:15px!important;font-size:14px!important;background:linear-gradient(120deg,#092d47,#0b253b)!important;border:2px solid #08b9f1!important;color:#eaf9ff!important;box-shadow:0 0 10px #00bfff22}
-.upload-actions button:nth-child(2){border-color:#20df80!important;color:#32e88c!important;background:linear-gradient(120deg,#082d2b,#0a2532)!important}
-.upload-name{color:#c5d7e2!important;font-size:13px!important;line-height:1.7;margin-top:8px!important}
-form hr{border-color:#16c9df66!important;margin:16px 0!important}
-form h3{font-size:17px!important;font-weight:800!important;color:#f4fbff!important;margin-top:14px!important}
-button.primary{background:linear-gradient(105deg,#20d978,#36e78a)!important;color:#031a18!important;border:1px solid #78ffb1!important;border-radius:15px!important;box-shadow:0 0 14px #1fe78335!important}
-button.gold{background:linear-gradient(105deg,#092b43,#0b2338)!important;color:#18c9ed!important;border:1px solid #13bfe5!important;border-radius:15px!important}
-#regForm>label:nth-of-type(1):after{content:"♟";position:absolute;right:15px;bottom:24px;color:#f4f8ff;font-size:23px;pointer-events:none}#regForm>label:nth-of-type(2):after{content:"▤";position:absolute;right:15px;bottom:24px;color:#f4f8ff;font-size:23px;pointer-events:none}#regForm>label:nth-of-type(3):after{content:"☎";position:absolute;right:15px;bottom:24px;color:#f4f8ff;font-size:23px;pointer-events:none}#regForm>label:nth-of-type(-n+3)>input{padding-right:52px!important}#regSubmit{min-height:58px!important;font-size:19px!important;font-weight:900!important;margin-top:17px!important}
-#regForm~button.gold{background:transparent!important;border:0!important;color:#13c8ed!important;font-size:19px!important}
-.notice{background:#0c3043!important;border:1px solid #17c9e077!important;color:#effaff!important;border-radius:14px!important}
-.mesh-footer{min-height:125px;display:flex;align-items:flex-start;justify-content:center;padding:12px 8px 68px;background-image:url('/assets/mesh-footer.jpg');background-repeat:no-repeat;background-position:center bottom;background-size:100% auto;color:#f2f8ff;font-size:17px;text-shadow:0 2px 8px #000}
-@media(max-width:420px){.mesh-header{height:158px;padding:13px 12px 0}.mesh-brand-art{background-size:auto 100%}.mesh-header-actions button{min-width:38px;min-height:38px;padding:6px 10px}main#app{padding:11px}.card{padding:15px!important}.card>h2{font-size:17px!important}.form label{font-size:14px}}
+.wrap{max-width:520px;min-height:100dvh;margin:0 auto;background:#0f172a;display:flex;flex-direction:column;box-shadow:0 0 30px #00000012}
 
-</style></head>
-<body data-theme="light"><div class="wrap">
-<header class="mesh-header"><div class="mesh-brand-art" role="img" aria-label="مشواري، تطبيق النقل الذكي"></div><div class="mesh-header-actions"><button class="gold" id="langBtn">EN</button><button class="gold" id="themeBtn" aria-label="تغيير المظهر">☾</button></div></header>
-<main id="app"><div class="card text-center"><h2 class="text-xl font-bold mb-3">أهلاً بك في مشواري</h2><p class="muted text-sm mb-4">اختر نوع الحساب للتسجيل</p><div class="grid2"><button class="primary" onclick="chooseRole('passenger')">أنا راكب</button><button class="gold" onclick="chooseRole('driver')">أنا سائق</button></div></div></main>
-<footer class="mesh-footer"><span>مشواري © 2026</span></footer></div>
+/* New Header Style Matching Image */
+.main-header {
+    background-color: #0f172a;
+    padding: 16px 16px 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    color: white;
+}
+.header-text h1 {
+    margin: 0 0 4px 0;
+    font-size: 24px;
+    font-weight: 900;
+}
+.header-text p {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: #cbd5e1;
+}
+.header-actions {
+    display: flex;
+    gap: 12px;
+}
+.header-action-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background-color: transparent;
+    border: 1.5px solid #334155;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    font-size: 20px;
+}
+
+main#app{padding:0;flex:1;display:flex;flex-direction:column}
+
+/* Map Section */
+.map-section {
+    position: relative;
+    height: 280px;
+    width: 100%;
+    background-color: #d1d5db;
+}
+#passengerMap {
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+}
+.map-label {
+    position: absolute;
+    background: #1e293b;
+    color: white;
+    padding: 4px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: bold;
+    z-index: 500;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+}
+.map-label.moy { top: 25%; left: 45%; transform: translate(-50%, -100%); }
+.map-label.dest { top: 65%; left: 50%; transform: translate(-50%, -100%); background: #1e293b; }
+.map-city-label {
+    position: absolute;
+    top: 75%;
+    left: 50%;
+    transform: translate(-50%, 10px);
+    color: white;
+    font-weight: 900;
+    font-size: 16px;
+    text-shadow: 1px 1px 3px rgba(0,0,0,0.8);
+    z-index: 500;
+}
+.map-city-label-top {
+    position: absolute;
+    top: 20%;
+    left: 30%;
+    color: white;
+    font-weight: 900;
+    font-size: 15px;
+    text-shadow: 1px 1px 3px rgba(0,0,0,0.8);
+    z-index: 500;
+}
+
+/* Bottom Content Section */
+.bottom-sheet {
+    background-color: #0f172a;
+    border-radius: 24px 24px 0 0;
+    padding: 16px;
+    margin-top: -20px;
+    position: relative;
+    z-index: 10;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+/* Location Card */
+.location-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 16px;
+    padding: 12px 16px;
+}
+.location-card-text h3 { margin: 0 0 4px 0; color: white; font-size: 15px; font-weight: 800; }
+.location-card-text p { margin: 0; color: #94a3b8; font-size: 12px; font-weight: 600; }
+.location-card-btn {
+    background-color: #10b981;
+    color: white;
+    border-radius: 12px;
+    padding: 8px 16px;
+    font-size: 14px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.location-icon-wrap {
+    width: 40px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    color: #3b82f6;
+}
+
+/* Vehicle Selection */
+.vehicle-section-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 8px;
+}
+.vehicle-section-header h3 { margin: 0; color: white; font-size: 16px; font-weight: 900; }
+.vehicle-section-header span { color: #94a3b8; font-size: 12px; font-weight: 700; }
+
+.vehicle-grid {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+}
+.vehicle-grid::-webkit-scrollbar { display: none; }
+
+.vehicle-card {
+    flex: 0 0 100px;
+    background: #1e293b;
+    border: 2px solid #334155;
+    border-radius: 16px;
+    padding: 12px 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    position: relative;
+    cursor: pointer;
+}
+.vehicle-card.active {
+    border-color: #10b981;
+    background: #064e3b;
+}
+.vehicle-card.active .check-icon { display: flex; }
+.check-icon {
+    display: none;
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    width: 18px;
+    height: 18px;
+    background: #10b981;
+    border-radius: 50%;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    font-size: 10px;
+}
+.vehicle-img {
+    width: 60px;
+    height: 40px;
+    object-fit: contain;
+    margin-bottom: 8px;
+}
+.vehicle-name { color: white; font-size: 14px; font-weight: 800; margin-bottom: 4px; }
+.vehicle-sub { color: #94a3b8; font-size: 10px; font-weight: 600; }
+
+/* Action Button */
+.action-btn-container {
+    margin-top: 8px;
+}
+.btn-request {
+    width: 100%;
+    background-color: #10b981;
+    color: white;
+    border-radius: 16px;
+    padding: 16px;
+    font-size: 20px;
+    font-weight: 900;
+    text-align: center;
+}
+.action-note {
+    text-align: center;
+    color: #94a3b8;
+    font-size: 12px;
+    font-weight: 700;
+    margin-top: 10px;
+}
+
+/* Bottom Nav */
+.passenger-bottom-nav{
+    position: sticky;
+    bottom: 0;
+    z-index: 40;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    background: #0f172a;
+    border-top: 1px solid #1e293b;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+}
+.passenger-nav-btn{
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 58px;
+    padding: 6px 4px;
+    border-radius: 12px;
+    background: transparent;
+    color: #94a3b8;
+    font-size: 11px;
+    font-weight: 800;
+    border: none;
+}
+.passenger-nav-btn svg{width: 24px;height: 24px;fill: none;stroke: currentColor;stroke-width: 2;stroke-linecap: round;stroke-linejoin: round;}
+.passenger-nav-btn.active{
+    background: #10b981;
+    color: #ffffff;
+}
+.passenger-nav-btn.active span{font-weight: 900}
+
+.hidden{display:none!important}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+
+/* Splash */
+#meshwariSplash{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;background:linear-gradient(160deg,#17c978 0%,#059669 100%);color:#fff;font-family:Tahoma,Arial,sans-serif;opacity:1;visibility:visible;transition:opacity .28s ease,visibility .28s ease}
+#meshwariSplash.mw-splash-hidden{opacity:0;visibility:hidden;pointer-events:none}
+#meshwariSplash .mw-splash-content{display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center}
+#meshwariSplash .mw-splash-logo{width:108px;height:108px;object-fit:contain;border-radius:26px;background:#ffffff22;padding:8px}
+#meshwariSplash .mw-splash-title{font-size:26px;font-weight:900}
+#meshwariSplash .mw-splash-status{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:800}
+#meshwariSplash .mw-splash-spinner{width:20px;height:20px;border:3px solid #ffffff44;border-top-color:#fff;border-radius:50%;animation:mwSplashSpin .75s linear infinite}
+@keyframes mwSplashSpin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body data-theme="light">
+
+<div id="meshwariSplash" role="status" aria-live="polite" aria-label="تهيئة التطبيق">
+ <div class="mw-splash-content">
+  <img class="mw-splash-logo" src="/icon-512.png" alt="مشواري" onerror="this.style.display='none'">
+  <div class="mw-splash-title">مشواري</div>
+  <div class="mw-splash-status"><span class="mw-splash-spinner" aria-hidden="true"></span><span>تهيئة التطبيق</span></div>
+ </div>
+</div>
+<script>
+(function(){
+ const splash=document.getElementById('meshwariSplash');
+ const started=Date.now();
+ window.hideMeshwariSplash=async function(){
+  const remaining=Math.max(0,1400-(Date.now()-started));
+  if(remaining)await new Promise(resolve=>setTimeout(resolve,remaining));
+  if(splash){splash.classList.add('mw-splash-hidden');setTimeout(()=>splash.remove(),320);}
+ };
+})();
+</script>
+
+<div class="wrap">
+ <header class="main-header">
+  <div class="header-text">
+    <h1>مشواري</h1>
+    <p>للركاب - المكلا، حضرموت، اليمن</p>
+  </div>
+  <div class="header-actions">
+    <button class="header-action-btn" type="button" aria-label="الوضع الليلي">☾</button>
+    <button class="header-action-btn" type="button" aria-label="الإشعارات">🔔</button>
+  </div>
+ </header>
+
+ <main id="app"></main>
+ <audio id="passengerRemoteAudio" autoplay playsinline></audio>
+
+ <nav id="passengerBottomNav" class="passenger-bottom-nav" aria-label="التنقل الرئيسي للراكب">
+  <button type="button" class="passenger-nav-btn active" data-tab="home" onclick="switchPassengerTab('home')">
+   <svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+   <span>الرئيسية</span>
+  </button>
+  <button type="button" class="passenger-nav-btn" data-tab="trips" onclick="switchPassengerTab('trips')">
+   <svg viewBox="0 0 24 24"><path d="M5 17h14v-5l-2-5H7L5 12v5z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/></svg>
+   <span>رحلاتي</span>
+  </button>
+  <button type="button" class="passenger-nav-btn" data-tab="ratings" onclick="switchPassengerTab('ratings')">
+   <svg viewBox="0 0 24 24"><path d="m12 3 2.9 6.26L22 10.27l-5 4.87 1.18 6.88L12 18.35l-6.18 3.67L7 15.14l-5-4.87 7.1-1.01L12 3z"/></svg>
+   <span>تقييم السائقين</span>
+  </button>
+  <button type="button" class="passenger-nav-btn" data-tab="account" onclick="switchPassengerTab('account')">
+   <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+   <span>حسابي</span>
+  </button>
+  <button type="button" class="passenger-nav-btn" data-tab="notifications" onclick="switchPassengerTab('notifications')">
+   <svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+   <span>الإشعارات</span>
+  </button>
+ </nav>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
 'use strict';
-const API=location.origin+'/api';let lang=localStorage.getItem('mw_lang')||'ar',theme=localStorage.getItem('mw_theme')||'dark',token=localStorage.getItem('mw_token')||'',account=null,chosenRole='',accountUnlocked=false;
-document.body.dataset.theme=theme;const app=document.getElementById('app');
-const dict={ar:{subtitle:'تطبيق النقل الذكي',welcome:'أهلاً بك في مشواري',choose:'اختر نوع الحساب للتسجيل',passenger:'أنا راكب',driver:'أنا سائق',name:'الاسم الكامل',nid:'رقم البطاقة',phone:'رقم الجوال',register:'إرسال طلب التسجيل',login:'لدي حساب - دخول',code:'رمز الدخول المكوّن من 6 أرقام',request:'طلب رمز من الإدارة',verify:'تأكيد الدخول',pending:'طلبك قيد المراجعة. ستتواصل معك الإدارة.',destination:'الوجهة',trip:'طلب تاكسي',fare:'السعر التقديري',duty:'التوفر للرحلات',logout:'تسجيل الخروج',carType:'نوع السيارة',model:'الموديل',color:'اللون',plate:'رقم اللوحة',reg:'رقم الملكية',wait:'يرجى انتظار اعتماد الإدارة',error:'حدث خطأ، حاول مرة أخرى',back:'رجوع',wallet:'المحفظة',rial:'ريال',onDuty:'تشغيل استقبال الرحلات',offDuty:'إيقاف استقبال الرحلات',changeVehicle:'طلب تغيير السيارة',vehicleHelp:'السيارة الجديدة لا تستخدم في الرحلات حتى تعتمدها الإدارة. تبقى بيانات السيارة السابقة محفوظة في سجل المركبات.',sendVehicle:'إرسال طلب تغيير السيارة',vehicleSent:'تم إرسال طلب تغيير السيارة. انتظر اعتماد الإدارة.',pendingVehicle:'لديك طلب سيارة قيد المراجعة',vehicleHistory:'سجل المركبات',factory:'استعادة ضبط المصنع',settings:'الإعدادات',lockSettings:'قفل التطبيق الاختياري',lockOff:'بدون قفل إضافي',lockPattern:'نمط مرسوم',lockPassword:'كلمة مرور محلية',lockSave:'حفظ طريقة القفل',lockSecret:'رمز القفل',lockSecretAgain:'تأكيد رمز القفل',lockScreenTitle:'افتح حسابك',lockScreenHelp:'أدخل طريقة القفل التي اخترتها للمتابعة.',lockOpen:'فتح الحساب',lockSaved:'تم حفظ إعداد القفل على هذا الجهاز.',lockWrong:'رمز القفل غير صحيح.',lockNeed:'أدخل الرمز وتأكيده بشكل صحيح.',lockNote:'هذا قفل محلي إضافي على هذا الجهاز ولا يغيّر تسجيل الدخول الأساسي برمز OTP.',lockClear:'إلغاء القفل الإضافي',passengerSettings:'إعدادات الراكب',driverSettings:'إعدادات السائق',factoryWarn:'سيتم تسجيل خروجك ومسح بيانات التطبيق المحلية من هذا الجهاز فقط. لن يتم حذف حسابك أو رحلاتك أو بياناتك من مشواري.',factoryConfirm:'هل تريد استعادة ضبط المصنع على هذا الجهاز؟ لن يُحذف حسابك من الخادم.',resetDone:'تم مسح بيانات التطبيق من هذا الجهاز. يمكنك تسجيل الدخول مجدداً.',cancel:'إلغاء',status:'الحالة',current:'السيارة الحالية',approved:'معتمدة',pendingStatus:'بانتظار الاعتماد',rejected:'مرفوضة',replaced:'سابقة / مستبدلة',date:'تاريخ الطلب',noHistory:'لا يوجد سجل مركبات بعد',loginFirst:'سجل الدخول أولاً',colorNote:'أدخل اللون كما يظهر في صورة السيارة ووثائقها.',vehicleUrl:'رابط صورة السيارة (اختياري)',vehicleRejected:'سبب الرفض',closed:'الحساب مغلق أو موقوف',idFront:'صورة البطاقة الشخصية - الوجه الأمامي',idBack:'صورة البطاقة الشخصية - الوجه الخلفي',vehicleDocs:'صور وثائق السيارة (يمكن إرفاق حتى 3 صور)',driverSelfie:'صورة سيلفي واضحة للسائق',vehiclePhoto:'صورة السيارة نفسها',cameraHint:'يمكنك التقاط صورة بالكاميرا أو اختيار صورة محفوظة في الجوال',camera:'فتح الكاميرا',gallery:'تحميل ملف من المعرض',selectedFiles:'تم اختيار الملفات',documentsRequired:'أكمل جميع الصور المطلوبة قبل إرسال الطلب',uploading:'جارٍ تجهيز الصور وإرسال الطلب...'} ,en:{subtitle:'Smart transport application',welcome:'Welcome to Meshwari',choose:'Choose account type',passenger:'Passenger',driver:'Driver',name:'Full name',nid:'National ID',phone:'Phone number',register:'Submit registration',login:'I have an account - Sign in',code:'6-digit access code',request:'Request code from admin',verify:'Verify and sign in',pending:'Your application is under review.',destination:'Destination',trip:'Request taxi',fare:'Estimated fare',duty:'Trip availability',logout:'Sign out',carType:'Car type',model:'Model',color:'Color',plate:'Plate number',reg:'Registration number',wait:'Waiting for admin approval',error:'Something went wrong. Try again.',back:'Back',wallet:'Wallet',rial:'YER',onDuty:'Go available',offDuty:'Stop receiving trips',changeVehicle:'Request vehicle change',vehicleHelp:'The new vehicle cannot be used for trips until approved by administration. Your previous vehicle remains in your vehicle history.',sendVehicle:'Submit vehicle change',vehicleSent:'Vehicle change request submitted. Wait for admin approval.',pendingVehicle:'You already have a vehicle request under review',vehicleHistory:'Vehicle history',factory:'Factory reset',settings:'Settings',lockSettings:'Optional app lock',lockOff:'No extra lock',lockPattern:'Drawn pattern',lockPassword:'Local password',lockSave:'Save lock method',lockSecret:'Lock code',lockSecretAgain:'Confirm lock code',lockScreenTitle:'Unlock your account',lockScreenHelp:'Enter your selected lock method to continue.',lockOpen:'Unlock account',lockSaved:'Lock setting saved on this device.',lockWrong:'Incorrect lock code.',lockNeed:'Enter and confirm a valid code.',lockNote:'This is an additional local lock on this device and does not change OTP sign-in.',lockClear:'Disable extra lock',passengerSettings:'Passenger settings',driverSettings:'Driver settings',factoryWarn:'This signs you out and clears local app data on this device only. Your account, trips and server data will not be deleted.',factoryConfirm:'Reset this device? Your server account will not be deleted.',resetDone:'Local app data cleared. You can sign in again.',cancel:'Cancel',status:'Status',current:'Current vehicle',approved:'Approved',pendingStatus:'Pending approval',rejected:'Rejected',replaced:'Previous / replaced',date:'Request date',noHistory:'No vehicle history yet',loginFirst:'Please sign in first',colorNote:'Enter the vehicle color as shown in its photo and documents.',vehicleUrl:'Vehicle photo URL (optional)',vehicleRejected:'Rejection reason',closed:'Account is closed or suspended',idFront:'National ID - front side',idBack:'National ID - back side',vehicleDocs:'Vehicle documents (up to 3 images)',driverSelfie:'Clear driver selfie',vehiclePhoto:'Photo of the vehicle itself',cameraHint:'Take a photo with the camera or choose an image saved on your phone',camera:'Open camera',gallery:'Choose from gallery',selectedFiles:'Selected files',documentsRequired:'Complete all required images before submitting',uploading:'Preparing images and submitting...'}};
-const t=k=>dict[lang][k]||k;function setDir(){document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr'}
-document.getElementById('themeBtn').onclick=()=>{theme=theme==='light'?'dark':'light';document.body.dataset.theme=theme;localStorage.setItem('mw_theme',theme)};
-document.getElementById('langBtn').onclick=()=>{lang=lang==='ar'?'en':'ar';localStorage.setItem('mw_lang',lang);setDir();if(account)home();else start()};setDir();
-async function api(path,body,method='POST'){const r=await fetch(API+path,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body!==undefined?JSON.stringify(body):undefined});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||t('error'));return d}
-function start(){app.innerHTML=`<section class="card text-center"><h2 class="font-bold text-xl mb-3">${t('welcome')}</h2><p class="muted text-sm mb-4">${t('choose')}</p><div class="grid2"><button class="primary" onclick="chooseRole('passenger')">👤 ${t('passenger')}</button><button class="gold" onclick="chooseRole('driver')">🚕 ${t('driver')}</button></div></section>`}
-function chooseRole(r){chosenRole=r;formScreen(false)}
-function countryPhone(){return `<div class="grid2"><select id="country"><option value="+967">🇾🇪 Yemen +967</option><option value="+966">🇸🇦 Saudi Arabia +966</option><option value="+971">🇦🇪 UAE +971</option><option value="+968">🇴🇲 Oman +968</option><option value="+20">🇪🇬 Egypt +20</option><option value="+1">🇺🇸 USA +1</option><option value="+44">🇬🇧 UK +44</option></select><input id="phone" placeholder="${t('phone')}" inputmode="tel" required></div>`}
-function documentInput(id,label,multiple=false,capture='environment'){
- return `<label class="mt-3">${label}<input id="${id}Camera" type="file" accept="image/*" capture="${capture}" onchange="showPickedFiles('${id}')"><input id="${id}Gallery" type="file" accept="image/*" ${multiple?'multiple':''} onchange="showPickedFiles('${id}')"><div class="upload-actions"><button type="button" class="primary" onclick="document.getElementById('${id}Camera').click()">📷 ${t('camera')}</button><button type="button" class="gold" onclick="document.getElementById('${id}Gallery').click()">🖼️ ${t('gallery')}</button></div><small id="${id}Selected" class="muted small upload-name">${t('cameraHint')}</small></label>`;
-}
-function showPickedFiles(id){const a=Array.from(document.getElementById(id+'Camera')?.files||[]),b=Array.from(document.getElementById(id+'Gallery')?.files||[]),files=[...a,...b];const el=document.getElementById(id+'Selected');if(el)el.textContent=files.length?`${t('selectedFiles')}: ${files.map(f=>f.name).join('، ')}`:t('cameraHint');}
+const API='https://meshwari.onrender.com/api';
+let activeTab='home';
+let passengerMap=null;
+let userLatLng=[14.5425,49.1242];
+let destLatLng=[14.5325,49.1342];
+let selectedVehicle='taxi';
 
-function imageFileToDataUrl(file){return new Promise((resolve,reject)=>{
- const reader=new FileReader();reader.onerror=()=>reject(Error(t('error')));reader.onload=()=>{
-  const img=new Image();img.onerror=()=>reject(Error(t('error')));img.onload=()=>{
-   const scale=Math.min(1,1600/Math.max(img.width,img.height));const canvas=document.createElement('canvas');
-   canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));
-   const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,canvas.width,canvas.height);
-   let dataUrl=canvas.toDataURL('image/jpeg',0.78);
-   if(dataUrl.length>2.55*1024*1024)dataUrl=canvas.toDataURL('image/jpeg',0.62);
-   if(dataUrl.length>2.55*1024*1024)return reject(Error('حجم الصورة كبير. التقط صورة أوضح بحجم أصغر.'));
-   resolve({dataUrl,fileName:(file.name||'image').replace(/[^\w.\-ء-ي]/g,'_').slice(0,120)+'.jpg'});
-  };img.src=reader.result;
- };reader.readAsDataURL(file);
-});}
-async function collectRegistrationDocuments(){
- const docs=[];
- async function add(id,type,multiple=false){const camera=Array.from(document.getElementById(id+'Camera')?.files||[]),gallery=Array.from(document.getElementById(id+'Gallery')?.files||[]),files=[...camera,...gallery];if(!files.length)throw Error(t('documentsRequired'));if(!multiple&&files.length!==1)throw Error(t('documentsRequired'));if(multiple&&files.length>3)throw Error('يمكن إرفاق 3 صور لوثائق السيارة كحد أقصى');for(const file of files){const image=await imageFileToDataUrl(file);docs.push({type,dataUrl:image.dataUrl,fileName:image.fileName});}}
- await add('idFront','national_id_front');await add('idBack','national_id_back');
- if(chosenRole==='driver'){await add('vehicleDocuments','vehicle_documents',true);await add('driverSelfie','driver_selfie');await add('vehiclePhoto','vehicle_photo');}
- if(docs.reduce((sum,item)=>sum+item.dataUrl.length,0)>16*1024*1024)throw Error('إجمالي حجم الصور كبير. اختر صوراً أصغر.');
- return docs;
-}
-function formScreen(login){app.innerHTML=`<section class="card"><h2 class="font-bold text-lg"><span class="role-icon">${chosenRole==='passenger'?'👤':'🚕'}</span> ${login?t('login'):t('register')} - <span class="role-name">${t(chosenRole)}</span></h2><form id="regForm">${login?`<label>${t('nid')}<input id="nid" required inputmode="numeric"></label>`:`<label>${t('name')}<input id="name" required></label><label>${t('nid')}<input id="nid" required inputmode="numeric"></label><label>${t('phone')}${countryPhone()}</label><hr class="my-3"><h3 class="font-bold">${t('idFront')}</h3>${documentInput('idFront',t('idFront'))}${documentInput('idBack',t('idBack'))}${chosenRole==='driver'?`<hr class="my-3"><h3 class="font-bold">${t('vehicleDocs')}</h3>${documentInput('vehicleDocuments',t('vehicleDocs'),true)}${documentInput('driverSelfie',t('driverSelfie'),false,'user')}${documentInput('vehiclePhoto',t('vehiclePhoto'))}<hr class="my-3"><h3 class="font-bold">${t('carType')}</h3><label>${t('carType')}<input id="carType" required></label><label>${t('model')}<input id="carModel" required></label><label>${t('color')}<input id="carColor" required></label><label>${t('plate')}<input id="plateNumber" required></label><label>${t('reg')}<input id="registrationNumber" required></label>`:''}` }<button id="regSubmit" class="primary w-full mt-4">${login?t('request'):t('register')}</button></form><button class="w-full mt-2 gold" onclick="formScreen(${!login})">${login?t('back'):t('login')}</button><p id="msg" class="notice hidden"></p></section>`;
- document.getElementById('regForm').onsubmit=async e=>{e.preventDefault();const submit=document.getElementById('regSubmit');submit.disabled=true;try{const nid=document.getElementById('nid').value.trim();if(login){await api('/auth/request-code',{nationalId:nid});codeScreen(nid);return}const phone=document.getElementById('country').value+document.getElementById('phone').value.trim();const body={role:chosenRole,nationalId:nid,fullName:document.getElementById('name').value.trim(),phone};body.documents=await collectRegistrationDocuments();if(chosenRole==='driver')body.car={type:document.getElementById('carType').value,model:document.getElementById('carModel').value,color:document.getElementById('carColor').value,plateNumber:document.getElementById('plateNumber').value,registrationNumber:document.getElementById('registrationNumber').value};submit.textContent=t('uploading');await api('/register',body);message(t('pending'))}catch(err){message(err.message)}finally{if(document.getElementById('regSubmit')){submit.disabled=false;submit.textContent=login?t('request'):t('register')}}};}
-function message(s){const m=document.getElementById('msg');if(m){m.textContent=s;m.classList.remove('hidden')}else alert(s)}
-function codeScreen(nid){app.innerHTML=`<section class="card"><h2 class="font-bold">${t('verify')}</h2><p class="muted text-sm mt-2">${t('code')}</p><input id="otp" maxlength="6" inputmode="numeric" placeholder="000000"><button class="primary w-full mt-3" id="verify">${t('verify')}</button><p id="msg" class="notice hidden"></p></section>`;document.getElementById('verify').onclick=async()=>{try{const d=await api('/auth/verify-code',{nationalId:nid,code:document.getElementById('otp').value});token=d.token;localStorage.setItem('mw_token',token);account=d.account;home()}catch(e){message(e.message)}}}
-async function home(){try{const d=await api('/me',undefined,'GET');account=d.account;chosenRole=account.role;const cfg=getLocalLockConfig();if(cfg&&!accountUnlocked){showAccountUnlock(cfg);return}renderHome()}catch(e){token='';localStorage.removeItem('mw_token');account=null;app.innerHTML=`<section class="card">${e.message}<button class="primary w-full mt-3" onclick="start()">${t('back')}</button></section>`}}
-function renderHome(){const a=account;app.innerHTML=`<section class="card"><div class="flex justify-between"><b>${escapeHtml(a.full_name)}</b><span class="text-xs text-green-700">${t(a.role)}</span></div><p class="muted text-xs mt-1">${escapeHtml(a.phone||'')}</p></section>${a.role==='passenger'?`<section class="card mt-3"><label>${t('destination')}<input id="dest" placeholder="${t('destination')}"></label><button id="trip" class="gold w-full mt-3">${t('trip')}</button><p id="result" class="notice hidden"></p></section>`:`<section class="card mt-3"><p>${escapeHtml(a.car_type||'')} - ${escapeHtml(a.car_model||'')} - ${escapeHtml(a.car_color||'')}</p><p class="mt-2">${t('wallet')}: ${escapeHtml(a.wallet_balance||0)} ${t('rial')}</p><button id="duty" class="primary w-full mt-3">${a.is_off_duty?t('onDuty'):t('offDuty')}</button><div class="notice">${t('vehicleHelp')}</div><button id="vehicleToggle" class="gold w-full">${t('changeVehicle')}</button><div id="vehicleForm" class="hidden mt-3"><form id="vehicleChangeForm"><label>${t('carType')}<input id="newCarType" required></label><label>${t('model')}<input id="newCarModel" required></label><label>${t('color')}<input id="newCarColor" required></label><label>${t('plate')}<input id="newPlate" required></label><label>${t('reg')}<input id="newReg" required></label><label>${t('vehicleUrl')}<input id="newVehicleUrl" type="url" placeholder="https://..."></label><button class="primary w-full mt-3">${t('sendVehicle')}</button></form><p id="vehicleMsg" class="notice hidden"></p></div><button id="historyToggle" class="tab gold w-full mt-3">${t('vehicleHistory')}</button><div id="vehicleHistory" class="hidden mt-2"></div></section>`}<section class="card mt-3"><button id="settingsToggle" class="gold w-full">${a.role==='passenger'?t('passengerSettings'):t('driverSettings')}</button><div id="settingsPanel" class="hidden mt-3"><p class="font-bold mb-2">${t('settings')}</p><p class="font-bold mb-2">${t('lockSettings')}</p><p class="muted small mb-2">${t('lockNote')}</p><label>${t('lockSettings')}<select id="accountLockMethod"><option value="off">${t('lockOff')}</option><option value="pattern">${t('lockPattern')}</option><option value="password">${t('lockPassword')}</option></select></label><div id="accountLockFields" class="hidden"><label>${t('lockSecret')}<input id="accountLockSecret" type="password" minlength="4" autocomplete="new-password"></label><label>${t('lockSecretAgain')}<input id="accountLockSecretAgain" type="password" minlength="4" autocomplete="new-password"></label></div><button id="saveAccountLock" class="primary w-full mt-2">${t('lockSave')}</button><p id="accountLockMessage" class="notice hidden"></p><hr class="my-3"><p class="muted small mb-2">${t('factoryWarn')}</p><button id="factoryResetButton" onclick="factoryReset()" class="danger w-full">${t('factory')}</button></div><button onclick="logout()" class="tab w-full mt-2">${t('logout')}</button></section>`;
-document.getElementById('settingsToggle').onclick=()=>document.getElementById('settingsPanel').classList.toggle('hidden');
-const lockMethodEl=document.getElementById('accountLockMethod'),lockFields=document.getElementById('accountLockFields');const existingLock=getLocalLockConfig();if(existingLock)lockMethodEl.value=existingLock.method;lockFields.classList.toggle('hidden',lockMethodEl.value==='off');renderAccountLockFields();lockMethodEl.onchange=()=>{lockFields.classList.toggle('hidden',lockMethodEl.value==='off');renderAccountLockFields()};document.getElementById('saveAccountLock').onclick=saveAccountLock;
-if(a.role==='passenger')document.getElementById('trip').onclick=async()=>{try{const d=await api('/trips',{destination:document.getElementById('dest').value});const p=document.getElementById('result');p.textContent=t('fare')+': '+d.trip.fare_amount+' '+t('rial');p.classList.remove('hidden')}catch(e){alert(e.message)}};
-else{document.getElementById('duty').onclick=async()=>{try{await api('/driver/duty',{offDuty:!a.is_off_duty},'PUT');a.is_off_duty=!a.is_off_duty;renderHome()}catch(e){alert(e.message)}};document.getElementById('vehicleToggle').onclick=()=>document.getElementById('vehicleForm').classList.toggle('hidden');document.getElementById('vehicleChangeForm').onsubmit=async e=>{e.preventDefault();try{const d=await api('/driver/vehicles',{car:{type:document.getElementById('newCarType').value,model:document.getElementById('newCarModel').value,color:document.getElementById('newCarColor').value,plateNumber:document.getElementById('newPlate').value,registrationNumber:document.getElementById('newReg').value,vehicleImageUrl:document.getElementById('newVehicleUrl').value}},'POST');document.getElementById('vehicleMsg').textContent=d.message||t('vehicleSent');document.getElementById('vehicleMsg').classList.remove('hidden');e.target.reset()}catch(x){document.getElementById('vehicleMsg').textContent=x.message;document.getElementById('vehicleMsg').classList.remove('hidden')}};document.getElementById('historyToggle').onclick=async()=>{const el=document.getElementById('vehicleHistory');el.classList.toggle('hidden');if(!el.classList.contains('hidden')){try{const d=await api('/driver/vehicles',undefined,'GET');el.innerHTML=(d.vehicles||[]).map(v=>`<article class="border-b py-2 text-sm"><b>${escapeHtml(v.car_type)} ${escapeHtml(v.car_model)}</b><p>${escapeHtml(v.car_color)} · ${escapeHtml(v.plate_number)}</p><p class="muted small">${t('status')}: ${t(v.status==='approved'?'approved':v.status==='pending'?'pendingStatus':v.status==='rejected'?'rejected':'replaced')} · ${new Date(v.submitted_at).toLocaleDateString(lang==='ar'?'ar':'en')}</p>${v.review_reason?`<p class="small">${t('vehicleRejected')}: ${escapeHtml(v.review_reason)}</p>`:''}</article>`).join('')||t('noHistory')}catch(e){el.textContent=e.message}}}}
-}
-function accountLockKey(){return account?`mw_account_lock_${account.role}_${account.id}`:''}
-function getLocalLockConfig(){try{const raw=accountLockKey()&&localStorage.getItem(accountLockKey());return raw?JSON.parse(raw):null}catch{return null}}
-async function lockDigest(value,salt){const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(String(value)),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:new Uint8Array(salt.match(/../g).map(x=>parseInt(x,16))),iterations:180000,hash:'SHA-256'},material,256);return Array.from(new Uint8Array(bits)).map(x=>x.toString(16).padStart(2,'0')).join('')}
-function lockSalt(){return Array.from(crypto.getRandomValues(new Uint8Array(16))).map(x=>x.toString(16).padStart(2,'0')).join('')}
-function renderAccountLockFields(){const method=document.getElementById('accountLockMethod').value,box=document.getElementById('accountLockFields');if(method==='pattern'){box.innerHTML=`<p class=\"small muted mt-2\">${t('lockSecret')}</p><div id=\"accountPatternGrid\" class=\"grid grid-cols-3 gap-2 max-w-xs mx-auto\">${Array.from({length:9},(_,i)=>`<button type=\"button\" class=\"tab\" data-dot=\"${i+1}\" style=\"height:54px;border-radius:50%\">●</button>`).join('')}</div><p id=\"accountPatternText\" class=\"small text-center muted\"></p><button type=\"button\" id=\"accountPatternClear\" class=\"tab w-full mt-1\">${t('cancel')}</button><p class=\"small muted mt-2\">${t('lockSecretAgain')}</p><div id=\"accountPatternGrid2\" class=\"grid grid-cols-3 gap-2 max-w-xs mx-auto\">${Array.from({length:9},(_,i)=>`<button type=\"button\" class=\"tab\" data-dot=\"${i+1}\" style=\"height:54px;border-radius:50%\">●</button>`).join('')}</div><p id=\"accountPatternText2\" class=\"small text-center muted\"></p><button type=\"button\" id=\"accountPatternClear2\" class=\"tab w-full mt-1\">${t('cancel')}</button>`;window.accountPatternA=wireAccountPattern('accountPatternGrid','accountPatternText','accountPatternClear');window.accountPatternB=wireAccountPattern('accountPatternGrid2','accountPatternText2','accountPatternClear2')}else{box.innerHTML=`<label>${t('lockSecret')}<input id=\"accountLockSecret\" type=\"password\" minlength=\"4\" autocomplete=\"new-password\"></label><label>${t('lockSecretAgain')}<input id=\"accountLockSecretAgain\" type=\"password\" minlength=\"4\" autocomplete=\"new-password\"></label>`}}
-function wireAccountPattern(gridId,textId,clearId){const grid=document.getElementById(gridId),label=document.getElementById(textId);let points=[];const add=e=>{const b=e.target.closest('[data-dot]');if(!b||!grid.contains(b))return;const n=b.dataset.dot;if(!points.includes(n)&&points.length<9){points.push(n);b.classList.add('primary');label.textContent=points.join(' · ')}};grid.addEventListener('click',add);document.getElementById(clearId).onclick=()=>{points=[];grid.querySelectorAll('button').forEach(b=>b.classList.remove('primary'));label.textContent=''};return()=>points.join('')}
-async function saveAccountLock(){const method=document.getElementById('accountLockMethod').value,msg=document.getElementById('accountLockMessage');msg.classList.remove('hidden');try{if(method==='off'){localStorage.removeItem(accountLockKey());accountUnlocked=true;msg.textContent=t('lockSaved');return}let a,b;if(method==='pattern'){a=window.accountPatternA?.()||'';b=window.accountPatternB?.()||''}else{a=document.getElementById('accountLockSecret').value;b=document.getElementById('accountLockSecretAgain').value}if(a.length<4||a!==b||(method==='pattern'&&(!/^[1-9]{4,9}$/.test(a)||new Set(a).size<4))){msg.textContent=t('lockNeed');return}const salt=lockSalt();localStorage.setItem(accountLockKey(),JSON.stringify({method,salt,hash:await lockDigest(a,salt)}));accountUnlocked=true;msg.textContent=t('lockSaved')}catch(e){msg.textContent=t('error')}}
-function showAccountUnlock(cfg){app.innerHTML=`<section class=\"card text-center\"><h2 class=\"font-bold text-xl\">${t('lockScreenTitle')}</h2><p class=\"muted text-sm my-3\">${t('lockScreenHelp')}</p>${cfg.method==='pattern'?`<div id=\"accountUnlockGrid\" class=\"grid grid-cols-3 gap-3 max-w-xs mx-auto\">${Array.from({length:9},(_,i)=>`<button type=\"button\" class=\"tab\" data-dot=\"${i+1}\" style=\"height:64px;border-radius:50%\">●</button>`).join('')}</div><p id=\"accountUnlockPatternText\" class=\"small muted mt-2\"></p><button id=\"accountUnlockClear\" class=\"tab w-full mt-2\">${t('cancel')}</button>`:`<input id=\"accountUnlockSecret\" type=\"password\" autocomplete=\"off\" placeholder=\"${t('lockSecret')}\">`}<button id=\"accountUnlockButton\" class=\"primary w-full mt-3\">${t('lockOpen')}</button><p id=\"accountUnlockError\" class=\"notice hidden\"></p><button class=\"tab w-full mt-3\" onclick=\"logout()\">${t('logout')}</button></section>`;let value='';if(cfg.method==='pattern'){const grid=document.getElementById('accountUnlockGrid'),label=document.getElementById('accountUnlockPatternText');grid.addEventListener('click',e=>{const b=e.target.closest('[data-dot]');if(b&&!value.includes(b.dataset.dot)&&value.length<9){value+=b.dataset.dot;b.classList.add('primary');label.textContent=value.split('').join(' · ')}});document.getElementById('accountUnlockClear').onclick=()=>{value='';grid.querySelectorAll('button').forEach(b=>b.classList.remove('primary'));label.textContent=''}}document.getElementById('accountUnlockButton').onclick=async()=>{const candidate=cfg.method==='pattern'?value:document.getElementById('accountUnlockSecret').value;const err=document.getElementById('accountUnlockError');if(cfg.method==='pattern'&&(!/^[1-9]{4,9}$/.test(candidate)||new Set(candidate).size<4)){err.textContent=t('lockWrong');err.classList.remove('hidden');return}if(await lockDigest(candidate,cfg.salt)===cfg.hash){accountUnlocked=true;renderHome()}else{err.textContent=t('lockWrong');err.classList.remove('hidden');value='';if(cfg.method==='pattern')document.getElementById('accountUnlockClear').click();else document.getElementById('accountUnlockSecret').value=''}};document.getElementById('accountUnlockSecret')?.addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('accountUnlockButton').click()})}
-function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function logout(){token='';account=null;chosenRole='';accountUnlocked=false;localStorage.removeItem('mw_token');start()}
-async function factoryReset(){if(!confirm(t('factoryConfirm')))return;try{if(accountLockKey())localStorage.removeItem(accountLockKey());token='';account=null;chosenRole='';accountUnlocked=false;for(const k of ['mw_token','mw_lang','mw_theme'])localStorage.removeItem(k);sessionStorage.removeItem('mw_token');if('serviceWorker'in navigator){const regs=await navigator.serviceWorker.getRegistrations();await Promise.all(regs.map(r=>r.unregister()))}if('caches'in window){const keys=await caches.keys();await Promise.all(keys.filter(k=>/mesh|mw|pwa/i.test(k)).map(k=>caches.delete(k)))}alert(t('resetDone'));location.reload()}catch(e){alert(e.message||t('error'))}}
+const vehicles=[
+ {id:'taxi', name:'تاكسي', desc:'السعر بالاتفاق', img:'https://img.icons8.com/color/96/taxi.png', badge:true},
+ {id:'suv', name:'فوكسي', desc:'السعر بالاتفاق', img:'https://img.icons8.com/color/96/suv.png', badge:false},
+ {id:'minibus', name:'باص صغير', desc:'السعر بالاتفاق', img:'https://img.icons8.com/color/96/minibus.png', badge:false},
+ {id:'bus', name:'باص 25 راكب', desc:'السعر بالاتفاق', img:'https://img.icons8.com/color/96/bus.png', badge:false}
+];
 
-// Delegated ripple: covers every current and future button in passenger/driver UI.
-document.addEventListener('pointerdown',function(event){
- const button=event.target.closest('button');
- if(!button||button.disabled||button.getAttribute('aria-disabled')==='true')return;
- const rect=button.getBoundingClientRect();
- const diameter=Math.max(rect.width,rect.height)*2.2;
- const wave=document.createElement('span');
- wave.className='ripple-wave';
- wave.style.width=diameter+'px';wave.style.height=diameter+'px';
- wave.style.left=(event.clientX-rect.left)+'px';wave.style.top=(event.clientY-rect.top)+'px';
- button.appendChild(wave);wave.addEventListener('animationend',()=>wave.remove(),{once:true});
-});
+const app=document.getElementById('app');
 
-if(token)home();else start();
+function switchPassengerTab(tab){
+ activeTab=tab;
+ document.querySelectorAll('#passengerBottomNav .passenger-nav-btn').forEach(btn=>{
+  btn.classList.toggle('active',btn.dataset.tab===tab);
+ });
+ if(tab==='home')renderHomeScreen();
+ else app.innerHTML=`<div class="p-4 text-white"><h2>${tab}</h2><p>قيد التطوير</p></div>`;
+}
+
+function renderHomeScreen(){
+ const vObj=vehicles.find(v=>v.id===selectedVehicle)||vehicles[0];
+ 
+ // We reverse the array to display it right-to-left as in the image
+ const vehiclesReversed = [...vehicles].reverse();
+
+ app.innerHTML=`
+  <div class="map-section">
+   <div id="passengerMap"></div>
+   <div class="map-label moy">موقعي</div>
+   <div class="map-label dest">الوجهة</div>
+   <div class="map-city-label-top">سيئون</div>
+   <div class="map-city-label">المكلا</div>
+  </div>
+
+  <div class="bottom-sheet">
+    <div class="location-card">
+      <div class="location-icon-wrap">📍</div>
+      <div class="location-card-text flex-1 mx-2">
+        <h3>موقعي الحالي - المكلا، حضرموت</h3>
+        <p>الموقع الحالي - دبوس أزرق</p>
+      </div>
+      <button class="location-card-btn" onclick="openDestinationPrompt()">+ وجهة جديدة</button>
+    </div>
+
+    <div class="vehicle-section-header">
+      <h3>اختر وسيلة النقل</h3>
+      <span>اسحب يمين ويسار</span>
+    </div>
+
+    <div class="vehicle-grid">
+      ${vehiclesReversed.map(v=>`
+        <div class="vehicle-card ${selectedVehicle===v.id?'active':''}" onclick="selectVehicleType('${v.id}')">
+          <div class="check-icon">✓</div>
+          <img src="${v.img}" class="vehicle-img" alt="${v.name}">
+          <div class="vehicle-name">${v.name}</div>
+          <div class="vehicle-sub">${v.desc}</div>
+        </div>
+      `).join('')}
+    </div>
+
+    <div class="action-btn-container">
+      <button class="btn-request" onclick="submitPassengerTripRequest()">طلب الرحلة</button>
+      <div class="action-note">تأكيد الطلب بعد الدردشة مع السائق - السعر بالاتفاق وليس ثابت</div>
+    </div>
+  </div>
+ `;
+ initPassengerMap();
+}
+
+function createPinIcon(color,symbol){
+ let html = '';
+ if (symbol === 'dot') {
+     html = `<div style="width:24px;height:24px;border-radius:50%;background:${color};border:3px solid #fff;box-shadow:0 0 0 4px rgba(59, 130, 246, 0.3);display:grid;place-items:center"></div>`;
+ } else {
+     html = `<div style="width:32px;height:32px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${color};border:3px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,.3);display:grid;place-items:center"><span style="transform:rotate(45deg);color:#fff;font-size:13px;font-weight:900;line-height:1">${symbol}</span></div>`;
+ }
+ return L.divIcon({
+  className:'',
+  html:html,
+  iconSize:[32,32],
+  iconAnchor:[16,30]
+ });
+}
+
+function initPassengerMap(){
+ const el=document.getElementById('passengerMap');
+ if(!el||!window.L)return;
+ if(passengerMap){passengerMap.remove();passengerMap=null;}
+ 
+ // Custom map look to match the desert vibe, though using standard OSM tiles
+ passengerMap=L.map(el,{zoomControl:false,attributionControl:false}).setView([15.0, 48.5], 7);
+ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:17}).addTo(passengerMap);
+
+ // Location Pin
+ L.marker([15.5, 48.8],{icon:createPinIcon('#3b82f6','dot')}).addTo(passengerMap);
+ 
+ // Destination Pin
+ L.marker([14.5425,49.1242],{icon:createPinIcon('#ef4444','')}).addTo(passengerMap);
+ 
+ // Route line
+ L.polyline([[15.5, 48.8], [14.5425,49.1242]], {color: 'white', weight: 2, dashArray: '4,4'}).addTo(passengerMap);
+
+ setTimeout(()=>passengerMap&&passengerMap.invalidateSize(),200);
+}
+
+function selectVehicleType(id){
+ selectedVehicle=id;
+ renderHomeScreen();
+}
+
+function openDestinationPrompt(){}
+function submitPassengerTripRequest(){}
+
+(async()=>{
+ switchPassengerTab('home');
+ await window.hideMeshwariSplash();
+})();
 </script>
-<script>if('serviceWorker'in navigator&&location.protocol==='https:'){window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(error=>console.warn('PWA registration failed',error)))}</script>
-</body></html>
+</body>
+</html>
