@@ -269,7 +269,7 @@ const dict={
   scheduledTrip:'رحلة مجدولة',scheduledSub:'احجز لوقت يناسبك',scheduledBadge:'في موعدك',
   accountTitle:'حسابي',verifiedAccount:'حساب موثق',accountSettings:'إعدادات الحساب',
   personalData:'بياناتي الشخصية',settings:'الإعدادات',paymentMethods:'طرق الدفع',
-  supportHelp:'الدعم والمساعدة',logout:'تسجيل الخروج',back:'رجوع',wallet:'المحفظة',rial:'ريال',
+  supportHelp:'الدعم والمساعدة',logout:'تسجيل الخروج',back:'رجوع',wallet:'Wallet',rial:'ريال',
   lockSettings:'قفل التطبيق الاختياري',lockOff:'بدون قفل إضافي',lockPattern:'نمط مرسوم',
   lockPassword:'كلمة مرور محلية',lockSave:'حفظ طريقة القفل',lockSecret:'رمز القفل',
   lockSecretAgain:'تأكيد رمز القفل',lockScreenTitle:'افتح حسابك',lockScreenHelp:'أدخل طريقة القفل للمتابعة.',
@@ -281,7 +281,7 @@ const dict={
  },
  en:{
   currentLocPrefix:'Current Location • ',region:'Mukalla, Hadhramaut, Ash Shihr',
-  homeTab:'Home',tripsTab:'My Trips',walletTab:'Wallet',accountTab:'Account',
+  homeTab:'Home',tripsTab:'My Trips',walletTab:'محفظتي',accountTab:'Account',
   youHere:'You are here',pickupMain:'My Location • Mukalla, Hadhramaut, Ash Shihr',pickupSub:'Mukalla, Hadhramaut, Ash Shihr',
   newDest:'New Destination +',destPlaceholder:'Where are you heading?',
   chatNow:'Chat Now',chatTitle:'Temporary Chat with Driver',
@@ -376,7 +376,6 @@ function renderHomeScreen(){
  const vObj=vehicles.find(v=>v.id===selectedVehicle)||vehicles[0];
  app.innerHTML=`
   <div class="map-box-wrap">
-   <div class="passenger-map-search" dir="rtl"><input id="passengerDestinationSearch" type="search" placeholder="البحث عن الوجهة" autocomplete="off" aria-label="البحث عن الوجهة"><div id="passengerDestinationResults" hidden></div></div>
    <div id="passengerMap" role="application" aria-label="خريطة تحديد موقع الانطلاق والوجهة"></div>
    <div class="map-city-badge">📍 ${escapeHtml(t('region'))}</div>
    <div id="passengerMapLoadStatus" class="map-load-status" role="status" aria-live="polite"></div>
@@ -510,7 +509,7 @@ function initPassengerMap(){
   if(destLatLng)setPassengerDestination(L.latLng(destLatLng[0],destLatLng[1]),destinationText);
   setTimeout(()=>passengerMap&&passengerMap.invalidateSize(),250);
  }
- startPassengerLocationWatch();bindPassengerMapSearch();
+ startPassengerLocationWatch();
 }
 function updatePassengerUserMarker(coords){
  if(!window.L||!passengerMap)return;const point=L.latLng(coords[0],coords[1]);
@@ -536,13 +535,13 @@ function startPassengerLocationWatch(){
  },err=>{const msg=err.code===1?'اسمح للتطبيق بالوصول إلى الموقع لإظهار الدائرة الزرقاء.':'تعذر تحديث موقعك حالياً.';setPassengerMapStatus(msg)}, {enableHighAccuracy:true,maximumAge:3000,timeout:20000});
 }
 function bindPassengerMapSearch(){
- const input=document.getElementById('passengerDestinationSearch'),results=document.getElementById('passengerDestinationResults');if(!input||input.dataset.bound==='1')return;input.dataset.bound='1';
+ const input=document.getElementById('passengerDestinationSearch'),results=document.getElementById('passengerDestinationResults');if(!input||!results||input.dataset.bound==='1')return;input.dataset.bound='1';
  input.addEventListener('input',()=>{clearTimeout(passengerSearchTimer);const q=input.value.trim();if(q.length<2){results.hidden=true;results.innerHTML='';return}results.hidden=false;results.innerHTML='<div class="map-search-message">جارٍ البحث عن الأماكن…</div>';passengerSearchTimer=setTimeout(()=>searchPassengerPlaces(q),1000)});
  input.addEventListener('keydown',e=>{if(e.key==='Enter'){const first=results.querySelector('button');if(first){e.preventDefault();first.click()}}if(e.key==='Escape')results.hidden=true});
  document.addEventListener('click',e=>{if(!e.target.closest('.passenger-map-search'))results.hidden=true});
 }
 async function searchPassengerPlaces(q){
- const input=document.getElementById('passengerDestinationSearch'),results=document.getElementById('passengerDestinationResults');if(!input||input.value.trim()!==q)return;
+ const input=document.getElementById('passengerDestinationSearch'),results=document.getElementById('passengerDestinationResults');if(!input||!results||input.value.trim()!==q)return;
  if(passengerSearchController)passengerSearchController.abort();passengerSearchController=new AbortController();
  try{const r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=7&accept-language=ar&q='+encodeURIComponent(q),{signal:passengerSearchController.signal});if(!r.ok)throw Error('تعذر البحث');const places=await r.json();if(input.value.trim()!==q)return;
  if(!places.length){results.innerHTML='<div class="map-search-message">لا توجد نتائج لهذا المكان.</div>';return}
