@@ -186,7 +186,7 @@ body.mw-drawer-open{overflow:hidden}.passenger-page-back{position:fixed;z-index:
  <header class="passenger-topbar">
   <div class="location-pill" id="headerLocationPill">
    <span class="location-pin-icon">📍</span>
-   <span id="headerLocationText">الموقع الحالي • المكلا، حضرموت، الشحر</span>
+   <span id="headerLocationText">الموقع الحالي • المكلا، حضرموت، اليمن</span>
   </div>
   <div class="topbar-actions">
    <button class="top-mini-btn" type="button" onclick="refreshMeshwariPage(this)" title="تحديث">↻</button>
@@ -233,8 +233,8 @@ let theme=localStorage.getItem('mw_theme')||'light';
 let token=localStorage.getItem('mw_token')||'';
 let account=null, accountUnlocked=false, activeTab='home';
 let passengerMap=null, userLatLng=[14.5425,49.1242], destLatLng=null, passengerUserMarker=null, passengerDestinationMarker=null, passengerLocationWatchId=null, passengerSearchTimer=null, passengerSearchController=null;
-let pickupText='موقعي الحالي • المكلا، حضرموت، الشحر';
-let pickupSubText='المكلا، حضرموت، الشحر';
+let pickupText='موقعي الحالي • المكلا، حضرموت، اليمن';
+let pickupSubText='المكلا، حضرموت، اليمن';
 let destinationText='';
 let selectedVehicle='taxi';
 let selectedTripType='instant';
@@ -256,9 +256,9 @@ const app=document.getElementById('app');
 
 const dict={
  ar:{
-  currentLocPrefix:'الموقع الحالي • ',region:'المكلا، حضرموت، الشحر',
+  currentLocPrefix:'الموقع الحالي • ',region:'المكلا، حضرموت، اليمن',
   homeTab:'الرئيسية',tripsTab:'رحلاتي',walletTab:'محفظتي',accountTab:'حسابي',
-  youHere:'أنت هنا',pickupMain:'موقعي الحالي • المكلا، حضرموت، الشحر',pickupSub:'المكلا، حضرموت، الشحر',
+  youHere:'أنت هنا',pickupMain:'موقعي الحالي • المكلا، حضرموت، اليمن',pickupSub:'المكلا، حضرموت، اليمن',
   newDest:'وجهة جديدة +',destPlaceholder:'الوجهة وين رايح',
   chatNow:'دردشة الآن',chatTitle:'الدردشة المؤقتة مع السائق',
   chatSub:'• للاتفاق على السعر قبل طلب المشوار\n• تواصل الآن',
@@ -280,9 +280,9 @@ const dict={
   cancel:'إلغاء',error:'حدث خطأ، حاول مرة أخرى'
  },
  en:{
-  currentLocPrefix:'Current Location • ',region:'Mukalla, Hadhramaut, Ash Shihr',
+  currentLocPrefix:'Current Location • ',region:'Mukalla, Hadhramaut, Yemen',
   homeTab:'Home',tripsTab:'My Trips',walletTab:'محفظتي',accountTab:'Account',
-  youHere:'You are here',pickupMain:'My Location • Mukalla, Hadhramaut, Ash Shihr',pickupSub:'Mukalla, Hadhramaut, Ash Shihr',
+  youHere:'You are here',pickupMain:'My Location • Mukalla, Hadhramaut, Yemen',pickupSub:'Mukalla, Hadhramaut, Yemen',
   newDest:'New Destination +',destPlaceholder:'Where are you heading?',
   chatNow:'Chat Now',chatTitle:'Temporary Chat with Driver',
   chatSub:'• Agree on fare before requesting\n• Connect now',
