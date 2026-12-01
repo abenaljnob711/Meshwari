@@ -510,6 +510,7 @@ function setPassengerDestination(point,label){
 }
 function startPassengerLocationWatch(){
  if(!navigator.geolocation||passengerLocationWatchId!==null)return;
+ navigator.geolocation.getCurrentPosition(pos=>{userLatLng=[pos.coords.latitude,pos.coords.longitude];updatePassengerUserMarker(userLatLng);if(!window.passengerFirstLocationCentered&&passengerMap){passengerMap.setView(userLatLng,16,{animate:true});window.passengerFirstLocationCentered=true}},err=>{const msg=err.code===1?'اسمح للتطبيق بالوصول إلى الموقع لإظهار الدائرة الزرقاء.':'تعذر تحديد موقعك حالياً.';setPassengerMapStatus(msg)},{enableHighAccuracy:true,maximumAge:0,timeout:20000});
  passengerLocationWatchId=navigator.geolocation.watchPosition(pos=>{
   userLatLng=[pos.coords.latitude,pos.coords.longitude];updatePassengerUserMarker(userLatLng);
   if(!window.passengerFirstLocationCentered&&passengerMap){passengerMap.setView(userLatLng,16,{animate:true});window.passengerFirstLocationCentered=true}
