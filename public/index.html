@@ -268,7 +268,7 @@ const dict={
   instantTrip:'رحلة فورية',instantSub:'سريعة، قريب خلال دقائق',instantBadge:'الأسرع',
   scheduledTrip:'رحلة مجدولة',scheduledSub:'احجز لوقت يناسبك',scheduledBadge:'في موعدك',
   accountTitle:'حسابي',verifiedAccount:'حساب موثق',accountSettings:'إعدادات الحساب',
-  personalData:'بياناتي الشخصية',settings:'الإعدادات',paymentMethods:'طرق الدفع',
+  settings:'الإعدادات',
   supportHelp:'الدعم والمساعدة',logout:'تسجيل الخروج',back:'رجوع',rial:'ريال',
   lockSettings:'قفل التطبيق الاختياري',lockOff:'بدون قفل إضافي',lockPattern:'نمط مرسوم',
   lockPassword:'كلمة مرور محلية',lockSave:'حفظ طريقة القفل',lockSecret:'رمز القفل',
@@ -292,7 +292,7 @@ const dict={
   instantTrip:'Instant Trip',instantSub:'Fast, nearby within minutes',instantBadge:'Fastest',
   scheduledTrip:'Scheduled Trip',scheduledSub:'Book for a time that suits you',scheduledBadge:'On Time',
   accountTitle:'My Account',verifiedAccount:'Verified Account',accountSettings:'Account Settings',
-  personalData:'Personal Info',settings:'Settings',paymentMethods:'Payment Methods',
+  settings:'Settings',
   supportHelp:'Support & Help',logout:'Sign Out',back:'Back',rial:'YER',
   lockSettings:'Optional App Lock',lockOff:'No extra lock',lockPattern:'Drawn pattern',
   lockPassword:'Local password',lockSave:'Save lock',lockSecret:'Lock code',
@@ -675,61 +675,24 @@ function renderAccountScreen(){
   return;
  }
  const pName=account?.full_name||'راكب مشواري';
- const pPhone=account?.phone||'+967 7XX XXX XXX';
- const pEmail=account?.email||'passenger@meshwari.app';
+ const pPhone=account?.phone||'غير محدد';
  app.innerHTML=`
   <div class="account-page-heading">${escapeHtml(t('accountTitle'))}</div>
   <section class="mw-card">
    <div class="profile-header-box">
-    <div class="profile-avatar-circle">👤</div>
     <div class="profile-meta">
      <h2 class="profile-name">${escapeHtml(pName)}</h2>
-     <div class="profile-sub-line">${escapeHtml(pPhone)}</div>
-     <div class="profile-sub-line">${escapeHtml(pEmail)}</div>
+     <div class="profile-sub-line">📞 ${escapeHtml(pPhone)}</div>
     </div>
    </div>
-   <div class="verified-badge-wrap">
-    <span class="verified-pill">✓ ${escapeHtml(t('verifiedAccount'))}</span>
-   </div>
-
-   <div style="font-size:16px;font-weight:900;margin-bottom:8px">${escapeHtml(t('accountSettings'))}</div>
    <div class="account-menu-list">
-    <button type="button" class="account-menu-item" onclick="showAccountNotice('personal')">
-     <span class="account-menu-left"><span class="account-menu-icon">👥</span><span>${escapeHtml(t('personalData'))}</span></span>
-     <span>‹</span>
-    </button>
     <button type="button" class="account-menu-item" onclick="openAccountSettingsSubscreen()">
      <span class="account-menu-left"><span class="account-menu-icon">⚙️</span><span>${escapeHtml(t('settings'))}</span></span>
      <span>‹</span>
     </button>
-    <button type="button" class="account-menu-item" onclick="showAccountNotice('payment')">
-     <span class="account-menu-left"><span class="account-menu-icon">💳</span><span>${escapeHtml(t('paymentMethods'))}</span></span>
-     <span>‹</span>
-    </button>
-    <button type="button" class="account-menu-item" onclick="showAccountNotice('support')">
-     <span class="account-menu-left"><span class="account-menu-icon">❓</span><span>${escapeHtml(t('supportHelp'))}</span></span>
-     <span>‹</span>
-    </button>
-    <button type="button" class="account-menu-item danger-item" onclick="logout()">
-     <span class="account-menu-left"><span class="account-menu-icon">↪</span><span>${escapeHtml(t('logout'))}</span></span>
-     <span>‹</span>
-    </button>
    </div>
-   <p id="accountActionNotice" class="notice hidden"></p>
   </section>
  `;
-}
-
-function showAccountNotice(key){
- const box=document.getElementById('accountActionNotice');
- if(!box)return;
- const map={
-  personal:'الاسم: '+(account?.full_name||'راكب مشواري')+' • الجوال: '+(account?.phone||'غير محدد'),
-  payment:'المستحقات المسجلة: '+Number(account?.customer_debt||0)+' ريال (ليست رصيداً مالياً),
-  support:'مركز الدعم متاح لخدمتك على مدار الساعة.'
- };
- box.textContent=map[key]||'';
- box.classList.remove('hidden');
 }
 
 function openAccountSettingsSubscreen(){
