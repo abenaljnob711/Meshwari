@@ -13,6 +13,7 @@ const rateLimit = require('express-rate-limit');
 const PgRateLimitStore = require('./lib/pg-rate-limit-store');
 const path = require('path');
 const identityStorage = require('./lib/identity-storage');
+const { calculateTripSettlement } = require('./meshwari-policy');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -96,6 +97,7 @@ const asyncHandler = fn => (req, res, next) =>
   Promise.resolve(fn(req, res, next)).catch(next);
 const clean = (value, max = 200) => String(value ?? '').trim().slice(0, max);
 const validNationalId = value => /^[0-9]{6,20}$/.test(String(value || ''));
+const YEMEN_GOVERNORATES = new Set(["أبين", "عدن", "البيضاء", "الحديدة", "الجوف", "المهرة", "المحويت", "أمانة العاصمة", "عمران", "ذمار", "حضرموت", "حجة", "إب", "لحج", "مأرب", "ريمة", "شبوة", "صعدة", "صنعاء", "تعز", "الضالع", "سقطرى"]);
 
 const validAdminPassword = value =>
   typeof value === 'string' && value.length >= 12 && value.length <= 200;
@@ -278,6 +280,8 @@ async function initDb() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE mesh_accounts ADD COLUMN IF NOT EXISTS nickname VARCHAR(100);
+    ALTER TABLE mesh_accounts ADD COLUMN IF NOT EXISTS province VARCHAR(100);
     ALTER TABLE mesh_accounts ADD COLUMN IF NOT EXISTS approval_mode VARCHAR(20) NOT NULL DEFAULT 'manual';
     ALTER TABLE mesh_accounts ADD COLUMN IF NOT EXISTS verification_status VARCHAR(30) NOT NULL DEFAULT 'not_submitted';
     ALTER TABLE mesh_accounts ADD COLUMN IF NOT EXISTS last_activity_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
@@ -308,6 +312,7 @@ async function initDb() {
       customer_debt NUMERIC(12,2) NOT NULL DEFAULT 0,
       is_blocked BOOLEAN NOT NULL DEFAULT FALSE
     );
+    ALTER TABLE mesh_passenger_profiles ADD COLUMN IF NOT EXISTS wallet_balance NUMERIC(12,2) NOT NULL DEFAULT 0;
     CREATE TABLE IF NOT EXISTS mesh_driver_profiles (
       account_id BIGINT PRIMARY KEY REFERENCES mesh_accounts(id) ON DELETE CASCADE,
       car_type VARCHAR(100) NOT NULL,
@@ -385,6 +390,49 @@ async function initDb() {
     ALTER TABLE mesh_driver_profiles ADD COLUMN IF NOT EXISTS location_updated_at TIMESTAMPTZ;
     ALTER TABLE mesh_trips ADD COLUMN IF NOT EXISTS payment_status VARCHAR(20) NOT NULL DEFAULT 'unpaid';
     ALTER TABLE mesh_trips ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+    ALTER TABLE mesh_trips ADD COLUMN IF NOT EXISTS commission_amount NUMERIC(12,2);
+    ALTER TABLE mesh_trips ADD COLUMN IF NOT EXISTS driver_net_amount NUMERIC(12,2);
+    ALTER TABLE mesh_trips ADD COLUMN IF NOT EXISTS commission_locked_at TIMESTAMPTZ;
+    CREATE TABLE IF NOT EXISTS mesh_wallet_ledger (
+      id BIGSERIAL PRIMARY KEY,
+      account_id BIGINT NOT NULL REFERENCES mesh_accounts(id) ON DELETE CASCADE,
+      trip_id BIGINT REFERENCES mesh_trips(id) ON DELETE SET NULL,
+      direction VARCHAR(10) NOT NULL CHECK(direction IN ('credit','debit')),
+      amount NUMERIC(12,2) NOT NULL CHECK(amount >= 0),
+      status VARCHAR(16) NOT NULL DEFAULT 'posted' CHECK(status IN ('pending','posted','settled','void')),
+      reason TEXT NOT NULL,
+      balance_after NUMERIC(12,2) NOT NULL DEFAULT 0,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS mesh_wallet_ledger_account_idx ON mesh_wallet_ledger(account_id,created_at DESC,id DESC);
+    CREATE TABLE IF NOT EXISTS mesh_notifications (
+      id BIGSERIAL PRIMARY KEY,
+      account_id BIGINT NOT NULL REFERENCES mesh_accounts(id) ON DELETE CASCADE,
+      notification_type VARCHAR(40) NOT NULL,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL DEFAULT '',
+      payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+      idempotency_key TEXT UNIQUE,
+      read_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS mesh_notifications_account_idx
+      ON mesh_notifications(account_id,created_at DESC,id DESC);
+    CREATE TABLE IF NOT EXISTS mesh_trip_ratings (
+      id BIGSERIAL PRIMARY KEY,
+      trip_id BIGINT NOT NULL REFERENCES mesh_trips(id) ON DELETE CASCADE,
+      reviewer_id BIGINT NOT NULL REFERENCES mesh_accounts(id) ON DELETE CASCADE,
+      reviewee_id BIGINT NOT NULL REFERENCES mesh_accounts(id) ON DELETE CASCADE,
+      reviewer_role VARCHAR(20) NOT NULL CHECK (reviewer_role IN ('passenger','driver')),
+      stars SMALLINT NOT NULL CHECK (stars BETWEEN 1 AND 5),
+      note TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(trip_id, reviewer_id)
+    );
+    CREATE INDEX IF NOT EXISTS mesh_trip_ratings_reviewee_idx ON mesh_trip_ratings(reviewee_id,created_at DESC);
+    INSERT INTO mesh_settings(setting_key,setting_value) VALUES('fixed_commission_amount','0')
+      ON CONFLICT(setting_key) DO NOTHING;
     CREATE INDEX IF NOT EXISTS mesh_driver_location_idx
       ON mesh_driver_profiles(is_off_duty, location_updated_at DESC);
     CREATE INDEX IF NOT EXISTS mesh_trips_driver_status_idx
@@ -559,9 +607,12 @@ app.post('/api/register', registrationLimiter, asyncHandler(async (req, res) => 
   const nationalId = clean(req.body?.nationalId, 30);
   const fullName = clean(req.body?.fullName, 150);
   const phone = clean(req.body?.phone, 40);
+  const nickname = clean(req.body?.nickname, 100) || null;
+  const province = clean(req.body?.province, 100);
   if (!['passenger', 'driver'].includes(requestedRole) || !validNationalId(nationalId) || !fullName || !phone) {
     return res.status(400).json({ error: 'تحقق من نوع الحساب والاسم ورقم البطاقة والجوال' });
   }
+  if (!YEMEN_GOVERNORATES.has(province)) return res.status(400).json({ error: 'اختر محافظة صحيحة من محافظات اليمن' });
   let identityDocuments;
   try { identityDocuments = identityStorage.prepare(req.body?.documents, requestedRole); }
   catch (error) { return res.status(400).json({ error: error.message }); }
@@ -605,9 +656,9 @@ app.post('/api/register', registrationLimiter, asyncHandler(async (req, res) => 
 
     const inserted = await client.query(
       `INSERT INTO mesh_accounts
-       (national_id, full_name, phone, role, status, approval_mode, verification_status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-      [nationalId, fullName, phone, requestedRole, accountStatus, selectedMode, verificationStatus]
+       (national_id, full_name, nickname, province, phone, role, status, approval_mode, verification_status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+      [nationalId, fullName, nickname, province, phone, requestedRole, accountStatus, selectedMode, verificationStatus]
     );
     const id = inserted.rows[0].id;
 
@@ -751,6 +802,7 @@ app.post('/api/auth/verify-code', authAttemptLimiter, asyncHandler(async (req, r
       token: signToken(account.id, account.role),
       account: {
         id: account.id, fullName: account.full_name, full_name: account.full_name,
+        nickname: account.nickname, province: account.province,
         nationalId: account.national_id, phone: account.phone, role: account.role, status: account.status
       }
     });
@@ -768,7 +820,7 @@ app.get('/api/me', auth, asyncHandler(async (req, res) => {
     return res.status(403).json({ error: 'غير مسموح' });
   }
   const result = await pool.query(
-    `SELECT a.id, a.national_id, a.full_name, a.phone, a.role, a.status,
+    `SELECT a.id, a.national_id, a.full_name, a.nickname, a.province, a.phone, a.role, a.status,
        a.approval_mode, a.verification_status, p.customer_debt, p.is_blocked,
        d.car_type, d.car_model, d.car_color, d.plate_number, d.registration_number,
        d.vehicle_image_url, d.wallet_balance, d.withdrawable_balance, d.is_off_duty,
@@ -792,6 +844,25 @@ app.get('/api/me', auth, asyncHandler(async (req, res) => {
     account.walletBalance = account.wallet_balance;
   }
   res.json({ account });
+}));
+
+/* Passenger and driver may update their public profile fields. */
+app.patch('/api/me', auth, role('passenger','driver'), asyncHandler(async (req,res) => {
+  const fullName = clean(req.body?.fullName ?? req.body?.full_name, 150);
+  const nickname = clean(req.body?.nickname, 100) || null;
+  const province = clean(req.body?.province, 100);
+  if (!fullName) return res.status(400).json({ error: 'الاسم الكامل مطلوب' });
+  if (!YEMEN_GOVERNORATES.has(province)) return res.status(400).json({ error: 'اختر محافظة صحيحة من محافظات اليمن' });
+  const updated = await pool.query(
+    `UPDATE mesh_accounts
+     SET full_name=$1, nickname=$2, province=$3, updated_at=NOW()
+     WHERE id=$4 AND role=$5 AND lifecycle_state='open' AND status='active'
+     RETURNING id, full_name, nickname, province, phone, role, status`,
+    [fullName, nickname, province, req.user.sub, req.user.role]
+  );
+  if (!updated.rowCount) return res.status(404).json({ error: 'الحساب غير موجود أو غير نشط' });
+  const row = updated.rows[0];
+  res.json({ ok:true, account:{...row, fullName:row.full_name} });
 }));
 
 /* Public application settings: expose only values intended for every visitor. */
@@ -821,6 +892,14 @@ app.put('/api/driver/location', auth, role('driver'), asyncHandler(async (req, r
      RETURNING d.location_updated_at`, [lat, lng, req.user.sub]
   );
   if (!result.rowCount) return res.status(409).json({ error: 'فعّل استقبال الرحلات أولاً حتى تتم مشاركة موقعك' });
+  const activeTrip=await pool.query(
+    `SELECT id,passenger_id FROM mesh_trips WHERE driver_id=$1 AND status='accepted' ORDER BY updated_at DESC LIMIT 1`,
+    [req.user.sub]);
+  if(activeTrip.rowCount) await pool.query(
+    `INSERT INTO mesh_notifications(account_id,notification_type,title,body,payload,idempotency_key)
+     VALUES($1,'driver_moving','السائق في الطريق','بدأ السائق التحرك باتجاه موقع الالتقاء',$2::jsonb,$3)
+     ON CONFLICT(idempotency_key) DO NOTHING`,
+    [activeTrip.rows[0].passenger_id,JSON.stringify({trip_id:activeTrip.rows[0].id}),`trip:${activeTrip.rows[0].id}:driver-moving`]);
   res.json({ ok: true, updatedAt: result.rows[0].location_updated_at });
 }));
 
@@ -836,8 +915,9 @@ app.get('/api/passenger/vehicle-types', auth, role('passenger'), asyncHandler(as
    ORDER BY submitted_at DESC LIMIT 1
   ) v ON TRUE
   WHERE a.role='driver' AND a.status='active' AND a.lifecycle_state='open'
+    AND a.province = (SELECT p.province FROM mesh_accounts p WHERE p.id=$1 AND p.role='passenger')
   GROUP BY COALESCE(v.car_type,d.car_type)
- `);
+ `,[req.user.sub]);
  res.set('Cache-Control','no-store');
  res.json({vehicleTypes:result.rows});
 }));
@@ -849,18 +929,28 @@ app.get('/api/drivers/nearby', auth, role('passenger'), asyncHandler(async (req,
     return res.status(400).json({ error: 'حدد موقعك على الخريطة أولاً' });
   }
   const result = await pool.query(
-    `SELECT a.id, a.full_name, d.car_type, d.car_model, d.car_color, d.plate_number,
+    `SELECT a.id, split_part(trim(a.full_name),' ',1) || CASE WHEN array_length(string_to_array(trim(a.full_name),' '),1)>1 THEN ' ' || split_part(trim(a.full_name),' ',2) ELSE '' END AS display_name, COALESCE(v.car_type,d.car_type) AS car_type, d.car_model, d.car_color,
+       COALESCE((SELECT ROUND(AVG(r.stars)::numeric,2) FROM mesh_trip_ratings r WHERE r.reviewee_id=a.id),0) AS average_rating,
+       (SELECT COUNT(*)::int FROM mesh_trip_ratings r WHERE r.reviewee_id=a.id) AS rating_count,
+       (SELECT COUNT(*)::int FROM mesh_trips t WHERE t.driver_id=a.id AND t.status='completed') AS completed_trips,
        d.latitude, d.longitude,
        (6371 * acos(LEAST(1, GREATEST(-1,
          sin(radians($1))*sin(radians(d.latitude)) + cos(radians($1))*cos(radians(d.latitude))*cos(radians(d.longitude-$2))
        )))) AS distance_km
      FROM mesh_accounts a JOIN mesh_driver_profiles d ON d.account_id=a.id
+     LEFT JOIN LATERAL (SELECT car_type FROM mesh_driver_vehicles WHERE driver_id=a.id AND status='approved' AND is_current=TRUE ORDER BY submitted_at DESC LIMIT 1) v ON TRUE
      WHERE a.role='driver' AND a.status='active' AND a.lifecycle_state='open'
        AND d.is_off_duty=FALSE AND d.latitude IS NOT NULL AND d.longitude IS NOT NULL
        AND d.location_updated_at > NOW() - INTERVAL '3 minutes'
+       AND a.province IS NOT NULL
+       AND a.province = (SELECT p.province FROM mesh_accounts p WHERE p.id=$3 AND p.role='passenger')
+       AND ($4::text IS NULL OR
+         ($4='taxi' AND (COALESCE(v.car_type,d.car_type,'') ILIKE '%تاكسي%' OR COALESCE(v.car_type,d.car_type,'') ILIKE '%taxi%')) OR
+         ($4='foxy' AND (COALESCE(v.car_type,d.car_type,'') ILIKE '%فوكسي%' OR COALESCE(v.car_type,d.car_type,'') ILIKE '%foxy%')) OR
+         ($4='bus25' AND (COALESCE(v.car_type,d.car_type,'') ILIKE '%باص%' OR COALESCE(v.car_type,d.car_type,'') ILIKE '%حافلة%' OR COALESCE(d.car_type,'') ILIKE '%25%')))
        AND NOT EXISTS (SELECT 1 FROM mesh_trips t WHERE t.driver_id=a.id
          AND t.status IN ('requested','accepted','arrived','in_progress'))
-     ORDER BY distance_km ASC LIMIT 30`, [lat,lng]
+     ORDER BY distance_km ASC LIMIT 30`, [lat,lng,req.user.sub,clean(req.query.vehicleType,20)||null]
   );
   res.json({ drivers: result.rows.map(d=>({...d,distance_km:Number(d.distance_km)})) });
 }));
@@ -889,11 +979,13 @@ app.post('/api/pretrip-chats', auth, role('passenger'), asyncHandler(async (req,
     await client.query("UPDATE mesh_pretrip_chats SET status='expired',updated_at=NOW() WHERE status IN ('open','agreed') AND expires_at<=NOW() AND (passenger_id=$1 OR driver_id=$2)",[req.user.sub,driverId]);
     const driver=await client.query(
       `SELECT a.id FROM mesh_accounts a JOIN mesh_driver_profiles d ON d.account_id=a.id
+       JOIN mesh_accounts p ON p.id=$2 AND p.role='passenger'
        WHERE a.id=$1 AND a.role='driver' AND a.status='active' AND a.lifecycle_state='open'
+       AND a.province IS NOT NULL AND a.province=p.province
        AND d.is_off_duty=FALSE AND d.latitude IS NOT NULL AND d.longitude IS NOT NULL
        AND d.location_updated_at>NOW()-INTERVAL '3 minutes'
        AND NOT EXISTS(SELECT 1 FROM mesh_trips t WHERE t.driver_id=a.id AND t.status IN ('requested','accepted','arrived','in_progress'))
-       FOR UPDATE OF d`,[driverId]);
+       FOR UPDATE OF d`,[driverId,req.user.sub]);
     if(!driver.rowCount){await client.query('ROLLBACK');return res.status(409).json({error:'السائق لم يعد متاحاً'});}
     const created=await client.query(
       `INSERT INTO mesh_pretrip_chats(passenger_id,driver_id,pickup_address,dropoff_address,pickup_lat,pickup_lng,dropoff_lat,dropoff_lng)
@@ -913,9 +1005,11 @@ app.get('/api/pretrip-chats',auth,role('passenger','driver'),asyncHandler(async(
   const result=await pool.query(
     `SELECT c.id,c.passenger_id,c.driver_id,c.status,c.pickup_address,c.dropoff_address,
       c.pickup_lat,c.pickup_lng,c.dropoff_lat,c.dropoff_lng,c.agreed_fare,c.created_at,c.expires_at,
-      CASE WHEN $2='passenger' THEN 'سائق' ELSE a.full_name END AS other_name
+      CASE WHEN $2='passenger' THEN split_part(trim(a.full_name),' ',1) || CASE WHEN array_length(string_to_array(trim(a.full_name),' '),1)>1 THEN ' ' || split_part(trim(a.full_name),' ',2) ELSE '' END ELSE COALESCE(NULLIF(a.nickname,''),split_part(trim(a.full_name),' ',1)) END AS other_name
      FROM mesh_pretrip_chats c JOIN mesh_accounts a
        ON a.id=CASE WHEN $2='passenger' THEN c.driver_id ELSE c.passenger_id END
+     JOIN mesh_accounts p ON p.id=c.passenger_id
+     JOIN mesh_accounts d ON d.id=c.driver_id AND d.province=p.province
      WHERE (c.passenger_id=$1 OR c.driver_id=$1) AND c.status IN ('open','agreed')
      ORDER BY c.updated_at DESC LIMIT 20`,[req.user.sub,req.user.role]);
   res.json({chats:result.rows});
@@ -926,9 +1020,13 @@ app.get('/api/pretrip-chats/:id',auth,role('passenger','driver'),asyncHandler(as
   if(!Number.isSafeInteger(id))return res.status(400).json({error:'رقم المحادثة غير صحيح'});
   await pool.query("UPDATE mesh_pretrip_chats SET status='expired',updated_at=NOW() WHERE id=$1 AND status IN ('open','agreed') AND expires_at<=NOW()",[id]);
   const chat=await pool.query(
-    `SELECT c.*,CASE WHEN $2='passenger' THEN 'سائق' ELSE a.full_name END AS other_name
+    `SELECT c.*,CASE WHEN $2='passenger' THEN split_part(trim(a.full_name),' ',1) || CASE WHEN array_length(string_to_array(trim(a.full_name),' '),1)>1 THEN ' ' || split_part(trim(a.full_name),' ',2) ELSE '' END ELSE COALESCE(NULLIF(a.nickname,''),split_part(trim(a.full_name),' ',1)) END AS other_name,
+       COALESCE((SELECT setting_value::numeric FROM mesh_settings WHERE setting_key='fixed_commission_amount'),0) AS commission_amount,
+       GREATEST(0,COALESCE(c.agreed_fare,0)-COALESCE((SELECT setting_value::numeric FROM mesh_settings WHERE setting_key='fixed_commission_amount'),0)) AS driver_net_amount
      FROM mesh_pretrip_chats c JOIN mesh_accounts a
        ON a.id=CASE WHEN $2='passenger' THEN c.driver_id ELSE c.passenger_id END
+     JOIN mesh_accounts p ON p.id=c.passenger_id
+     JOIN mesh_accounts d ON d.id=c.driver_id AND d.province=p.province
      WHERE c.id=$1 AND (c.passenger_id=$3 OR c.driver_id=$3)`,[id,req.user.role,req.user.sub]);
   if(!chat.rowCount)return res.status(404).json({error:'المحادثة غير موجودة'});
   const messages=await pool.query(
@@ -943,7 +1041,11 @@ app.post('/api/pretrip-chats/:id/messages',auth,role('passenger','driver'),async
   try{
     await client.query('BEGIN');
     const chat=await client.query(
-      "SELECT id FROM mesh_pretrip_chats WHERE id=$1 AND (passenger_id=$2 OR driver_id=$2) AND status IN ('open','agreed') AND expires_at>NOW() FOR UPDATE",
+      `SELECT c.id,c.passenger_id,c.driver_id FROM mesh_pretrip_chats c
+       JOIN mesh_accounts p ON p.id=c.passenger_id
+       JOIN mesh_accounts d ON d.id=c.driver_id AND d.province=p.province
+       WHERE c.id=$1 AND (c.passenger_id=$2 OR c.driver_id=$2)
+         AND c.status IN ('open','agreed') AND c.expires_at>NOW() FOR UPDATE OF c`,
       [id,req.user.sub]);
     if(!chat.rowCount){await client.query('ROLLBACK');return res.status(409).json({error:'انتهت المحادثة أو لم تعد متاحة'});}
     const count=await client.query("SELECT COUNT(*) FROM mesh_pretrip_chat_messages WHERE chat_id=$1 AND sender_id=$2 AND created_at>NOW()-INTERVAL '1 minute'",[id,req.user.sub]);
@@ -952,6 +1054,12 @@ app.post('/api/pretrip-chats/:id/messages',auth,role('passenger','driver'),async
       'INSERT INTO mesh_pretrip_chat_messages(chat_id,sender_id,message) VALUES($1,$2,$3) RETURNING id,sender_id,message,created_at',
       [id,req.user.sub,message]);
     await client.query("UPDATE mesh_pretrip_chats SET updated_at=NOW(),expires_at=NOW()+INTERVAL '30 minutes' WHERE id=$1",[id]);
+    const recipientId=Number(chat.rows[0].passenger_id)===Number(req.user.sub)?chat.rows[0].driver_id:chat.rows[0].passenger_id;
+    await client.query(
+      `INSERT INTO mesh_notifications(account_id,notification_type,title,body,payload,idempotency_key)
+       VALUES($1,'negotiation_message','رسالة تفاوض جديدة','وصلتك رسالة جديدة في محادثة التفاوض',$2::jsonb,$3)
+       ON CONFLICT(idempotency_key) DO NOTHING`,
+      [recipientId,JSON.stringify({chat_id:id,message_id:inserted.rows[0].id}),`pretrip-message:${inserted.rows[0].id}:recipient:${recipientId}`]);
     await client.query('COMMIT');
     res.status(201).json({ok:true,message:inserted.rows[0]});
   }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
@@ -962,10 +1070,12 @@ app.post('/api/pretrip-chats/:id/agreement',auth,role('driver'),asyncHandler(asy
   if(!Number.isSafeInteger(id)||!/^\d{1,10}(?:\.\d{1,2})?$/.test(raw)||Number(raw)<=0)
     return res.status(400).json({error:'أدخل أجرة صحيحة أكبر من صفر'});
   const result=await pool.query(
-    `UPDATE mesh_pretrip_chats SET status='agreed',agreed_fare=$1,agreed_by_driver_at=NOW(),
+    `UPDATE mesh_pretrip_chats c SET status='agreed',agreed_fare=$1,agreed_by_driver_at=NOW(),
       updated_at=NOW(),expires_at=NOW()+INTERVAL '30 minutes'
-     WHERE id=$2 AND driver_id=$3 AND status IN ('open','agreed') AND expires_at>NOW()
-     RETURNING id,status,agreed_fare,expires_at`,[raw,id,req.user.sub]);
+     WHERE c.id=$2 AND c.driver_id=$3 AND c.status IN ('open','agreed') AND c.expires_at>NOW()
+       AND EXISTS (SELECT 1 FROM mesh_accounts p JOIN mesh_accounts d ON d.id=c.driver_id
+                   WHERE p.id=c.passenger_id AND p.province=d.province)
+     RETURNING c.id,c.status,c.agreed_fare,c.expires_at`,[raw,id,req.user.sub]);
   if(!result.rowCount)return res.status(404).json({error:'المحادثة غير متاحة'});
   res.json({ok:true,chat:result.rows[0]});
 }));
@@ -986,10 +1096,12 @@ app.post('/api/pretrip-chats/:id/convert',auth,role('passenger'),asyncHandler(as
     if(active.rowCount){await client.query('ROLLBACK');return res.status(409).json({error:'لديك رحلة قائمة بالفعل'});}
     const driver=await client.query(
       `SELECT a.id FROM mesh_accounts a JOIN mesh_driver_profiles d ON d.account_id=a.id
+       JOIN mesh_accounts p ON p.id=$2 AND p.role='passenger'
        WHERE a.id=$1 AND a.role='driver' AND a.status='active' AND a.lifecycle_state='open'
+       AND a.province IS NOT NULL AND a.province=p.province
        AND d.is_off_duty=FALSE AND d.location_updated_at>NOW()-INTERVAL '3 minutes'
        AND NOT EXISTS(SELECT 1 FROM mesh_trips t WHERE t.driver_id=a.id AND t.status IN ('requested','accepted','arrived','in_progress'))
-       FOR UPDATE OF d`,[c.driver_id]);
+       FOR UPDATE OF d`,[c.driver_id,req.user.sub]);
     if(!driver.rowCount){await client.query('ROLLBACK');return res.status(409).json({error:'السائق لم يعد متاحاً'});}
     const trip=await client.query(
       `INSERT INTO mesh_trips(passenger_id,driver_id,pickup_address,dropoff_address,pickup_lat,pickup_lng,dropoff_lat,dropoff_lng,fare_amount,status)
@@ -1025,7 +1137,8 @@ app.post('/api/trips', auth, role('passenger'), asyncHandler(async (req, res) =>
 /* Passenger's current requested or active trip. */
 app.get('/api/passenger/trips', auth, role('passenger'), asyncHandler(async(req,res)=>{
   const r=await pool.query(
-    `SELECT t.*,a.full_name AS driver_name,d.car_type,d.car_model,d.car_color,d.plate_number
+    `SELECT t.*,split_part(trim(a.full_name),' ',1) || CASE WHEN array_length(string_to_array(trim(a.full_name),' '),1)>1 THEN ' ' || split_part(trim(a.full_name),' ',2) ELSE '' END AS driver_name,d.car_type,d.car_model,d.car_color,d.plate_number,
+       EXISTS(SELECT 1 FROM mesh_trip_ratings x WHERE x.trip_id=t.id AND x.reviewer_id=$1) AS rated
      FROM mesh_trips t LEFT JOIN mesh_accounts a ON a.id=t.driver_id
      LEFT JOIN mesh_driver_profiles d ON d.account_id=t.driver_id
      WHERE t.passenger_id=$1 AND t.status IN ('requested','accepted','arrived','in_progress')
@@ -1037,7 +1150,8 @@ app.get('/api/passenger/trips', auth, role('passenger'), asyncHandler(async(req,
 /* Passenger trip history. */
 app.get('/api/passenger/trips/history', auth, role('passenger'), asyncHandler(async(req,res)=>{
   const r=await pool.query(
-    `SELECT t.*,a.full_name AS driver_name,d.car_type,d.car_model,d.car_color,d.plate_number
+    `SELECT t.*,split_part(trim(a.full_name),' ',1) || CASE WHEN array_length(string_to_array(trim(a.full_name),' '),1)>1 THEN ' ' || split_part(trim(a.full_name),' ',2) ELSE '' END AS driver_name,d.car_type,d.car_model,d.car_color,d.plate_number,
+       EXISTS(SELECT 1 FROM mesh_trip_ratings x WHERE x.trip_id=t.id AND x.reviewer_id=$1) AS rated
      FROM mesh_trips t LEFT JOIN mesh_accounts a ON a.id=t.driver_id
      LEFT JOIN mesh_driver_profiles d ON d.account_id=t.driver_id
      WHERE t.passenger_id=$1
@@ -1049,11 +1163,31 @@ app.get('/api/passenger/trips/history', auth, role('passenger'), asyncHandler(as
 /* Driver's incoming and active trips. */
 app.get('/api/driver/trips', auth, role('driver'), asyncHandler(async(req,res)=>{
   const r=await pool.query(
-    `SELECT t.id,t.passenger_id,t.dropoff_address,t.pickup_lat,t.pickup_lng,t.fare_amount,t.distance_km,t.status,t.created_at,a.full_name AS passenger_name
+    `SELECT t.id,t.passenger_id,t.dropoff_address,t.pickup_lat,t.pickup_lng,t.fare_amount,t.commission_amount,t.driver_net_amount,t.distance_km,t.status,t.created_at,COALESCE(NULLIF(a.nickname,''),split_part(trim(a.full_name),' ',1)) AS passenger_name,
+       (SELECT setting_value::numeric FROM mesh_settings WHERE setting_key='fixed_commission_amount') AS commission_preview,
+       GREATEST(0,t.fare_amount-COALESCE((SELECT setting_value::numeric FROM mesh_settings WHERE setting_key='fixed_commission_amount'),0)) AS net_preview
      FROM mesh_trips t JOIN mesh_accounts a ON a.id=t.passenger_id
      WHERE t.driver_id=$1 AND t.status IN ('requested','accepted','arrived','in_progress') ORDER BY t.created_at DESC LIMIT 10`,[req.user.sub]
   );
   res.json({trips:r.rows});
+}));
+
+/* Completed trips are exposed only to their driver for rating and history. */
+app.get('/api/driver/trips/history',auth,role('driver'),asyncHandler(async(req,res)=>{
+ const r=await pool.query(`SELECT t.id,t.passenger_id,t.dropoff_address,t.fare_amount,t.status,t.created_at,t.completed_at,
+   COALESCE(NULLIF(a.nickname,''),split_part(trim(a.full_name),' ',1)) AS passenger_name,
+   EXISTS(SELECT 1 FROM mesh_trip_ratings x WHERE x.trip_id=t.id AND x.reviewer_id=$1) AS rated
+   FROM mesh_trips t JOIN mesh_accounts a ON a.id=t.passenger_id
+   WHERE t.driver_id=$1 AND t.status='completed' ORDER BY t.completed_at DESC NULLS LAST LIMIT 100`,[req.user.sub]);
+ res.json({trips:r.rows});
+}));
+
+/* Rating summary is aggregate-only and does not expose individual reviewer identities. */
+app.get('/api/ratings/summary',auth,role('passenger','driver'),asyncHandler(async(req,res)=>{
+ const r=await pool.query(`SELECT COUNT(*)::int AS rating_count,COALESCE(ROUND(AVG(stars)::numeric,2),0) AS average_rating
+   FROM mesh_trip_ratings WHERE reviewee_id=$1`,[req.user.sub]);
+ const trips=await pool.query(`SELECT COUNT(*)::int AS completed_trips FROM mesh_trips WHERE (passenger_id=$1 OR driver_id=$1) AND status='completed'`,[req.user.sub]);
+ res.json({summary:{...r.rows[0],completed_trips:trips.rows[0]?.completed_trips||0}});
 }));
 
 /* Driver updates the trip lifecycle. */
@@ -1072,6 +1206,29 @@ app.patch('/api/trips/:id/status', auth, asyncHandler(async(req,res)=>{
     if(req.user.role==='passenger'&&status!=='cancelled'){await client.query('ROLLBACK');return res.status(403).json({error:'الراكب يستطيع إلغاء الطلب فقط'});}
     const allowed={requested:['accepted','cancelled'],accepted:['arrived','cancelled'],arrived:['in_progress','cancelled'],in_progress:['completed']};
     if(!(allowed[t.status]||[]).includes(status)){await client.query('ROLLBACK');return res.status(409).json({error:'لا يمكن تغيير حالة الرحلة من الحالة الحالية'});}
+    if(status==='in_progress' && t.commission_locked_at==null){
+      const cfg=await client.query("SELECT setting_value FROM mesh_settings WHERE setting_key='fixed_commission_amount'");
+      const commission=Math.max(0,Number(cfg.rows[0]?.setting_value||0));
+      await client.query('UPDATE mesh_trips SET commission_amount=$1,commission_locked_at=NOW() WHERE id=$2',[commission,id]);
+    }
+    if(status==='completed' && t.status!=='completed'){
+      const settlement=calculateTripSettlement(Number(t.fare_amount||0),Number(t.commission_amount??0));
+      const commission=settlement.commissionAmount;
+      const fare=settlement.fareAmount;
+      const net=settlement.driverNetAmount;
+      await client.query('UPDATE mesh_trips SET fare_amount=$1,commission_amount=$2,driver_net_amount=$3 WHERE id=$4',[fare,commission,net,id]);
+      if(t.driver_id){
+        const wallet=await client.query('UPDATE mesh_driver_profiles SET wallet_balance=wallet_balance+$1,withdrawable_balance=withdrawable_balance+$1 WHERE account_id=$2 RETURNING wallet_balance',[net,t.driver_id]);
+        await client.query(`INSERT INTO mesh_wallet_ledger(account_id,trip_id,direction,amount,status,reason,balance_after,idempotency_key)
+          VALUES($1,$2,'credit',$3,'posted','صافي مستحقات الرحلة بعد العمولة',$4,$5) ON CONFLICT(idempotency_key) DO NOTHING`,
+          [t.driver_id,id,net,wallet.rows[0]?.wallet_balance||0,`trip:${id}:driver-net`]);
+      }
+      await client.query('INSERT INTO mesh_passenger_profiles(account_id) VALUES($1) ON CONFLICT(account_id) DO NOTHING',[t.passenger_id]);
+      const passengerWallet=await client.query('SELECT wallet_balance FROM mesh_passenger_profiles WHERE account_id=$1 FOR UPDATE',[t.passenger_id]);
+      await client.query(`INSERT INTO mesh_wallet_ledger(account_id,trip_id,direction,amount,status,reason,balance_after,idempotency_key)
+        VALUES($1,$2,'debit',$3,'pending','أجرة رحلة مكتملة — بانتظار تسجيل التسوية خارج التطبيق',$4,$5) ON CONFLICT(idempotency_key) DO NOTHING`,
+        [t.passenger_id,id,fare,passengerWallet.rows[0]?.wallet_balance||0,`trip:${id}:passenger-fare`]);
+    }
     const updated=await client.query(
       `UPDATE mesh_trips SET status=$1,updated_at=NOW(),completed_at=CASE WHEN $1 IN ('completed','cancelled') THEN NOW() ELSE completed_at END WHERE id=$2 RETURNING *`,[status,id]
     );
@@ -1079,6 +1236,14 @@ app.patch('/api/trips/:id/status', auth, asyncHandler(async(req,res)=>{
     // the chat available only while payment is still outstanding.
     if(status==='cancelled') await client.query('DELETE FROM mesh_trip_messages WHERE trip_id=$1',[id]);
     if(status==='completed' && t.payment_status==='paid') await client.query('DELETE FROM mesh_trip_messages WHERE trip_id=$1',[id]);
+    if(['accepted','arrived','in_progress','completed'].includes(status)){
+      const recipientId=req.user.role==='driver'?t.passenger_id:t.driver_id;
+      const noticeText={accepted:'وافق السائق على طلب الرحلة.',arrived:'وصل السائق إلى موقع الالتقاء.',in_progress:'بدأ السائق الرحلة.',completed:'اكتملت الرحلة.'}[status];
+      if(recipientId) await client.query(
+        `INSERT INTO mesh_notifications(account_id,notification_type,title,body,payload,idempotency_key)
+         VALUES($1,'trip_status','تحديث الرحلة',$2,$3::jsonb,$4) ON CONFLICT(idempotency_key) DO NOTHING`,
+        [recipientId,noticeText,JSON.stringify({trip_id:id,status}),`trip:${id}:status:${status}:recipient:${recipientId}`]);
+    }
     await client.query(
       `INSERT INTO mesh_audit_logs(actor_id,action,target_id,details)
        VALUES($1,'trip_status_changed',$2,$3::jsonb)`,
@@ -1137,6 +1302,63 @@ app.post('/api/trips/:id/messages',auth,asyncHandler(async(req,res)=>{
 }));
 
 /* Admin confirms that the fare has actually been collected (this does not process a payment). */
+/* Wallet: read-only ledger view. No electronic payment is initiated here. */
+app.get('/api/wallet',auth,role('passenger','driver'),asyncHandler(async(req,res)=>{
+ let balance=0;
+ if(req.user.role==='driver'){
+  const b=await pool.query('SELECT wallet_balance FROM mesh_driver_profiles WHERE account_id=$1',[req.user.sub]);balance=Number(b.rows[0]?.wallet_balance||0);
+ }else{
+  const b=await pool.query('SELECT wallet_balance FROM mesh_passenger_profiles WHERE account_id=$1',[req.user.sub]);balance=Number(b.rows[0]?.wallet_balance||0);
+ }
+ const r=await pool.query(`SELECT id,trip_id,direction,amount,status,reason,balance_after,created_at
+   FROM mesh_wallet_ledger WHERE account_id=$1 ORDER BY created_at DESC,id DESC LIMIT 200`,[req.user.sub]);
+ res.set('Cache-Control','no-store');res.json({balance,transactions:r.rows});
+}));
+
+/* User notifications: scoped to the authenticated account; no cross-account reads. */
+app.get('/api/notifications',auth,role('passenger','driver'),asyncHandler(async(req,res)=>{
+ const r=await pool.query(
+  `SELECT id,notification_type,title,body,payload,read_at,created_at
+   FROM mesh_notifications WHERE account_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100`,
+  [req.user.sub]);
+ const unread=await pool.query('SELECT COUNT(*)::int AS count FROM mesh_notifications WHERE account_id=$1 AND read_at IS NULL',[req.user.sub]);
+ res.set('Cache-Control','no-store');res.json({notifications:r.rows,unread_count:unread.rows[0]?.count||0});
+}));
+app.patch('/api/notifications/:id/read',auth,role('passenger','driver'),asyncHandler(async(req,res)=>{
+ const id=Number(req.params.id);if(!Number.isSafeInteger(id))return res.status(400).json({error:'رقم الإشعار غير صحيح'});
+ const r=await pool.query('UPDATE mesh_notifications SET read_at=COALESCE(read_at,NOW()) WHERE id=$1 AND account_id=$2 RETURNING id,read_at',[id,req.user.sub]);
+ if(!r.rowCount)return res.status(404).json({error:'الإشعار غير موجود'});
+ res.json({ok:true,notification:r.rows[0]});
+}));
+app.patch('/api/notifications/read-all',auth,role('passenger','driver'),asyncHandler(async(req,res)=>{
+ const r=await pool.query('UPDATE mesh_notifications SET read_at=NOW() WHERE account_id=$1 AND read_at IS NULL',[req.user.sub]);
+ res.json({ok:true,updated:r.rowCount});
+}));
+
+/* Ratings: only the two participants of a completed trip may rate each other once. */
+app.post('/api/trips/:id/rating',auth,role('passenger','driver'),asyncHandler(async(req,res)=>{
+ const id=Number(req.params.id),stars=Number(req.body?.stars),note=clean(req.body?.note,1000);
+ if(!Number.isSafeInteger(id)||!Number.isInteger(stars)||stars<1||stars>5)return res.status(400).json({error:'التقييم غير صحيح'});
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const r=await client.query('SELECT id,passenger_id,driver_id,status FROM mesh_trips WHERE id=$1 FOR UPDATE',[id]);
+  if(!r.rowCount){await client.query('ROLLBACK');return res.status(404).json({error:'الرحلة غير موجودة'});}
+  const t=r.rows[0];if(t.status!=='completed'){await client.query('ROLLBACK');return res.status(409).json({error:'يمكن تقييم الرحلة بعد اكتمالها فقط'});}
+  const reviewee=req.user.role==='passenger'?t.driver_id:t.passenger_id;
+  if(Number(req.user.sub)!==Number(req.user.role==='passenger'?t.passenger_id:t.driver_id)||!reviewee){await client.query('ROLLBACK');return res.status(403).json({error:'لا تملك صلاحية تقييم هذه الرحلة'});}
+  const saved=await client.query('INSERT INTO mesh_trip_ratings(trip_id,reviewer_id,reviewee_id,reviewer_role,stars,note) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,trip_id,stars,note,created_at',[id,req.user.sub,reviewee,req.user.role,stars,note]);
+  await client.query(`INSERT INTO mesh_notifications(account_id,notification_type,title,body,payload,idempotency_key)
+    VALUES($1,'rating_received','تقييم جديد','استلمت تقييماً جديداً بعد رحلة مكتملة',$2::jsonb,$3) ON CONFLICT(idempotency_key) DO NOTHING`,
+    [reviewee,JSON.stringify({trip_id:id,rating_id:saved.rows[0].id}),`rating:${saved.rows[0].id}:reviewee:${reviewee}`]);
+  await client.query('COMMIT');res.status(201).json({ok:true,rating:saved.rows[0]});
+ }catch(e){await client.query('ROLLBACK');if(e.code==='23505')return res.status(409).json({error:'سبق أن قيّمت هذه الرحلة'});throw e;}
+ finally{client.release();}
+}));
+app.get('/api/ratings/mine',auth,role('passenger','driver'),asyncHandler(async(req,res)=>{
+ const r=await pool.query('SELECT id,trip_id,stars,note,created_at FROM mesh_trip_ratings WHERE reviewer_id=$1 ORDER BY created_at DESC LIMIT 100',[req.user.sub]);res.json({ratings:r.rows});
+}));
+
 app.patch('/api/admin/trips/:id/payment',auth,role('admin'),asyncHandler(async(req,res)=>{
   const id=Number(req.params.id);
   const paymentStatus=clean(req.body?.paymentStatus,20);
@@ -1156,8 +1378,10 @@ app.patch('/api/admin/trips/:id/payment',auth,role('admin'),asyncHandler(async(r
       return res.status(409).json({error:'تم إقفال الدفع لهذه الرحلة ولا يمكن إعادة فتح المحادثة'});
     }
     const updated=await client.query('UPDATE mesh_trips SET payment_status=$1,updated_at=NOW() WHERE id=$2 RETURNING id,status,payment_status',[paymentStatus,id]);
-    if(paymentStatus==='paid' && trip.rows[0].status==='completed')
+    if(paymentStatus==='paid' && trip.rows[0].status==='completed'){
+      await client.query("UPDATE mesh_wallet_ledger SET status='settled',reason='تم تسجيل تسوية أجرة الرحلة يدوياً من الإدارة' WHERE trip_id=$1 AND direction='debit' AND status='pending'",[id]);
       await client.query('DELETE FROM mesh_trip_messages WHERE trip_id=$1',[id]);
+    }
     await client.query(
       `INSERT INTO mesh_audit_logs(actor_id,action,target_id,details)
        VALUES($1,'trip_payment_status',$2,$3::jsonb)`,
@@ -2284,6 +2508,9 @@ app.patch('/api/admin/passengers/:id/status', auth, role('admin'), asyncHandler(
 }));
 
 /* Administration trips */
+app.get('/api/admin/commission',auth,role('admin'),asyncHandler(async(req,res)=>{const r=await pool.query("SELECT setting_value FROM mesh_settings WHERE setting_key='fixed_commission_amount'");res.json({amount:Number(r.rows[0]?.setting_value||0)});}));
+app.put('/api/admin/commission',auth,role('admin'),asyncHandler(async(req,res)=>{const amount=Number(req.body?.amount);if(!Number.isFinite(amount)||amount<0||amount>1000000)return res.status(400).json({error:'مبلغ العمولة غير صحيح'});await pool.query("INSERT INTO mesh_settings(setting_key,setting_value,updated_at) VALUES('fixed_commission_amount',$1,NOW()) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value,updated_at=NOW()",[String(amount)]);await audit(adminActorId(req),'fixed_commission_updated',null,{amount});res.json({ok:true,amount});}));
+
 app.get('/api/admin/trips', auth, role('admin'), asyncHandler(async (req, res) => {
   const result = await pool.query(`
     SELECT t.*, p.full_name AS passenger_name, d.full_name AS driver_name
