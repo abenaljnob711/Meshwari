@@ -581,6 +581,46 @@ async function initDb() {
       ON mesh_pretrip_call_signals(chat_id,id);
     CREATE INDEX IF NOT EXISTS mesh_pretrip_call_signals_expiry_idx
       ON mesh_pretrip_call_signals(created_at);
+
+    -- Apply the same default-deny RLS posture to every table managed by initDb.
+    -- The application connection must own these tables (or be a superuser) so
+    -- startup can apply schema changes; table owners bypass RLS unless FORCE is used.
+    DO $$
+    DECLARE
+      table_name TEXT;
+      role_name TEXT;
+    BEGIN
+      FOREACH table_name IN ARRAY ARRAY[
+        'mesh_rate_limit_counters',
+        'mesh_accounts',
+        'mesh_passenger_profiles',
+        'mesh_driver_profiles',
+        'mesh_driver_vehicles',
+        'mesh_otp_requests',
+        'mesh_trips',
+        'mesh_wallet_ledger',
+        'mesh_notifications',
+        'mesh_trip_ratings',
+        'mesh_trip_messages',
+        'mesh_settings',
+        'mesh_audit_logs',
+        'mesh_admin_auth',
+        'mesh_admin_users',
+        'mesh_pretrip_chats',
+        'mesh_identity_documents',
+        'mesh_r2_deletion_queue',
+        'mesh_pretrip_chat_messages',
+        'mesh_pretrip_call_signals'
+      ] LOOP
+        EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', table_name);
+        FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+          IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+            EXECUTE format('REVOKE ALL PRIVILEGES ON TABLE %I FROM %I', table_name, role_name);
+          END IF;
+        END LOOP;
+      END LOOP;
+    END
+    $$;
   `);
 
   // Migration: preserve the existing Render admin login once, then use database credentials.
