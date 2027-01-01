@@ -582,45 +582,88 @@ async function initDb() {
     CREATE INDEX IF NOT EXISTS mesh_pretrip_call_signals_expiry_idx
       ON mesh_pretrip_call_signals(created_at);
 
-    -- Apply the same default-deny RLS posture to every table managed by initDb.
-    -- The application connection must own these tables (or be a superuser) so
-    -- startup can apply schema changes; table owners bypass RLS unless FORCE is used.
-    DO $$
+    -- Default-deny protection for every current public table and sequence.
+    -- Catalog-driven enumeration also covers objects created outside this initDb
+    -- block; the next startup applies the same protection to newly added objects.
+    DO $mesh_public_rls$
     DECLARE
-      table_name TEXT;
-      role_name TEXT;
+      item RECORD;
+      target_role TEXT;
+      default_item RECORD;
+      object_kind TEXT;
+      schema_clause TEXT;
     BEGIN
-      FOREACH table_name IN ARRAY ARRAY[
-        'mesh_rate_limit_counters',
-        'mesh_accounts',
-        'mesh_passenger_profiles',
-        'mesh_driver_profiles',
-        'mesh_driver_vehicles',
-        'mesh_otp_requests',
-        'mesh_trips',
-        'mesh_wallet_ledger',
-        'mesh_notifications',
-        'mesh_trip_ratings',
-        'mesh_trip_messages',
-        'mesh_settings',
-        'mesh_audit_logs',
-        'mesh_admin_auth',
-        'mesh_admin_users',
-        'mesh_pretrip_chats',
-        'mesh_identity_documents',
-        'mesh_r2_deletion_queue',
-        'mesh_pretrip_chat_messages',
-        'mesh_pretrip_call_signals'
-      ] LOOP
-        EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', table_name);
-        FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated'] LOOP
-          IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
-            EXECUTE format('REVOKE ALL PRIVILEGES ON TABLE %I FROM %I', table_name, role_name);
+      -- Enable RLS on all ordinary and partitioned tables in public.
+      FOR item IN
+        SELECT n.nspname AS schema_name, c.relname AS object_name
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relkind IN ('r', 'p')
+        ORDER BY c.relname
+      LOOP
+        EXECUTE format('ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY', item.schema_name, item.object_name);
+        FOREACH target_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+          IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = target_role) THEN
+            EXECUTE format('REVOKE ALL PRIVILEGES ON TABLE %I.%I FROM %I',
+              item.schema_name, item.object_name, target_role);
           END IF;
         END LOOP;
       END LOOP;
+
+      -- Sequences need a separate privilege revocation; they are not tables.
+      FOR item IN
+        SELECT n.nspname AS schema_name, c.relname AS object_name
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind = 'S'
+        ORDER BY c.relname
+      LOOP
+        FOREACH target_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+          IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = target_role) THEN
+            EXECUTE format('REVOKE ALL PRIVILEGES ON SEQUENCE %I.%I FROM %I',
+              item.schema_name, item.object_name, target_role);
+          END IF;
+        END LOOP;
+      END LOOP;
+
+      -- Remove existing global and public-schema default grants for these roles.
+      -- Do not touch owner, service_role, or any other grantee's privileges.
+      FOR default_item IN
+        SELECT DISTINCT d.defaclrole, owner_role.rolname AS owner_name,
+               d.defaclnamespace, d.defaclobjtype,
+               grantee_role.rolname AS grantee_name
+        FROM pg_default_acl d
+        JOIN pg_roles owner_role ON owner_role.oid = d.defaclrole
+        CROSS JOIN LATERAL aclexplode(d.defaclacl) acl
+        JOIN pg_roles grantee_role ON grantee_role.oid = acl.grantee
+        WHERE grantee_role.rolname IN ('anon', 'authenticated')
+          AND d.defaclobjtype IN ('r', 'S')
+          AND (d.defaclnamespace = 0 OR d.defaclnamespace = 'public'::regnamespace)
+      LOOP
+        object_kind := CASE default_item.defaclobjtype
+          WHEN 'r' THEN 'TABLES'
+          WHEN 'S' THEN 'SEQUENCES'
+        END;
+        schema_clause := CASE
+          WHEN default_item.defaclnamespace = 0 THEN ''
+          ELSE ' IN SCHEMA public'
+        END;
+
+        IF pg_has_role(current_user, default_item.defaclrole, 'MEMBER')
+           OR current_user = default_item.owner_name THEN
+          EXECUTE format(
+            'ALTER DEFAULT PRIVILEGES FOR ROLE %I%s REVOKE ALL ON %s FROM %I',
+            default_item.owner_name, schema_clause, object_kind, default_item.grantee_name
+          );
+        ELSE
+          RAISE WARNING
+            'Skipping default privileges revoke: connected role % is not a member of owner role %, object type %, grantee %',
+            current_user, default_item.owner_name, object_kind, default_item.grantee_name;
+        END IF;
+      END LOOP;
     END
-    $$;
+    $mesh_public_rls$;
   `);
 
   // Migration: preserve the existing Render admin login once, then use database credentials.
