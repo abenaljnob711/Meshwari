@@ -253,8 +253,9 @@ const dict={
   homeTab:'الرئيسية',tripsTab:'رحلاتي',ratingsTab:'تقييم السائقين',accountTab:'حسابي',
   youHere:'موقعي (أخضر)',pickupMain:'موقعي الحالي • المكلا، حضرموت، الشحر',pickupSub:'المكلا، حضرموت، الشحر',
   newDest:'وجهة جديدة +',destPlaceholder:'الوجهة وين رايح (دبوس أحمر)',
-  chatNow:'دردشة الآن',callDriver:'اتصال',chatTitle:'الدردشة والاتصال مع السائق',
-  chatSub:'• للاتفاق على السعر قبل طلب المشوار\n• دردشة فورية أو اتصال صوتي WebRTC',
+  chatNow:'دردشة الآن',callDriver:'اتصال',chatTitle:'الدردشة مع السائق',
+  chatSub:'• للاتفاق على السعر قبل طلب المشوار\n• دردشة فورية (الاتصال الصوتي غير متاح حالياً)',
+  callUnavailable:'الاتصال غير متاح حالياً',
   requestTrip:'طلب المشوار الآن',confirmAfterChat:'تأكيد الطلب بعد الدردشة مع السائق',
   vehicleTypes:'انواع المركبات',swipeHint:'اسحب يمين ويسار للتنقل بين الوسائل',
   chosenVehiclePrefix:'الوسيلة المختارة: ',chooseTripType:'اختر نوع الرحلة',
@@ -278,8 +279,9 @@ const dict={
   homeTab:'Home',tripsTab:'My Trips',ratingsTab:'Rate Drivers',accountTab:'Account',
   youHere:'My Location (Green)',pickupMain:'My Location • Mukalla, Hadhramaut, Ash Shihr',pickupSub:'Mukalla, Hadhramaut, Ash Shihr',
   newDest:'New Destination +',destPlaceholder:'Destination (Red pin)',
-  chatNow:'Chat Now',callDriver:'Call',chatTitle:'Chat & Call with Driver',
-  chatSub:'• Agree on fare before requesting\n• Live chat or WebRTC voice call',
+  chatNow:'Chat Now',callDriver:'Call',chatTitle:'Chat with Driver',
+  chatSub:'• Agree on fare before requesting\n• Live chat (voice calling is currently unavailable)',
+  callUnavailable:'Calling is currently unavailable',
   requestTrip:'Request Trip Now',confirmAfterChat:'Confirm request after chatting',
   vehicleTypes:'Vehicle Types',swipeHint:'Swipe left or right to switch vehicles',
   chosenVehiclePrefix:'Selected Vehicle: ',chooseTripType:'Choose Trip Type',
@@ -403,7 +405,7 @@ function renderHomeScreen(){
    <div class="chat-card-row">
     <div class="chat-action-group">
      <button type="button" class="chat-now-btn" onclick="openPassengerChatDrawer()">${escapeHtml(t('chatNow'))}</button>
-     <button type="button" class="call-now-btn" onclick="startPassengerVoiceCall()">📞 ${escapeHtml(t('callDriver'))}</button>
+     <button type="button" class="call-now-btn" disabled aria-disabled="true" style="opacity:.55;cursor:not-allowed">📞 ${escapeHtml(t('callUnavailable'))}</button>
     </div>
     <div class="chat-texts">
      <div class="chat-title">${escapeHtml(t('chatTitle'))}</div>
@@ -647,24 +649,8 @@ function beginCallTimerUI(){
 }
 
 async function startPassengerVoiceCall(){
- if(callState.active)return;
- try{
-  if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
-   callState.localStream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
-  }
- }catch(_){}
- callState.active=true;
- callState.muted=false;
- callState.seconds=0;
- beginCallTimerUI();
-
- const pc=createPassengerPeerConnection();
- try{
-  const offer=await pc.createOffer();
-  await pc.setLocalDescription(offer);
-  await sendCallSignal({type:'offer',sdp:offer,from:'passenger'});
-  await api('/pretrip-chats/'+activePretripChatId+'/messages',{message:'📞 بدأ الراكب اتصالاً صوتياً'}).catch(()=>{});
- }catch(_){}
+ // Voice calling is temporarily disabled: no matching server route or peer side yet.
+ return;
 }
 
 async function handleIncomingCallSignal(sig){
@@ -1030,7 +1016,6 @@ async function refreshMeshwariPage(button){
 setInterval(()=>{
  if(activeTab==='home'&&token){
   if(chatDrawerOpen&&activePretripChatId)syncPretripMessagesFromServer();
-  if(activePretripChatId)pollCallSignals();
  }
 },4000);
 
