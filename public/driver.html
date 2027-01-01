@@ -198,7 +198,7 @@ function wireAccountPattern(gridId,textId,clearId){const grid=document.getElemen
 async function saveAccountLock(){const method=document.getElementById('accountLockMethod').value,msg=document.getElementById('accountLockMessage');msg.classList.remove('hidden');try{if(method==='off'){localStorage.removeItem(accountLockKey());accountUnlocked=true;msg.textContent=t('lockSaved');return}let a,b;if(method==='pattern'){a=window.accountPatternA?.()||'';b=window.accountPatternB?.()||''}else{a=document.getElementById('accountLockSecret').value;b=document.getElementById('accountLockSecretAgain').value}if(a.length<4||a!==b||(method==='pattern'&&(!/^[1-9]{4,9}$/.test(a)||new Set(a).size<4))){msg.textContent=t('lockNeed');return}const salt=lockSalt();localStorage.setItem(accountLockKey(),JSON.stringify({method,salt,hash:await lockDigest(a,salt)}));accountUnlocked=true;msg.textContent=t('lockSaved')}catch(e){msg.textContent=t('error')}}
 function showAccountUnlock(cfg){app.innerHTML=`<section class=\"card text-center\"><h2 class=\"font-bold text-xl\">${t('lockScreenTitle')}</h2><p class=\"muted text-sm my-3\">${t('lockScreenHelp')}</p>${cfg.method==='pattern'?`<div id=\"accountUnlockGrid\" class=\"grid grid-cols-3 gap-3 max-w-xs mx-auto\">${Array.from({length:9},(_,i)=>`<button type=\"button\" class=\"tab\" data-dot=\"${i+1}\" style=\"height:64px;border-radius:50%\">●</button>`).join('')}</div><p id=\"accountUnlockPatternText\" class=\"small muted mt-2\"></p><button id=\"accountUnlockClear\" class=\"tab w-full mt-2\">${t('cancel')}</button>`:`<input id=\"accountUnlockSecret\" type=\"password\" autocomplete=\"off\" placeholder=\"${t('lockSecret')}\">`}<button id=\"accountUnlockButton\" class=\"primary w-full mt-3\">${t('lockOpen')}</button><p id=\"accountUnlockError\" class=\"notice hidden\"></p><button class=\"tab w-full mt-3\" onclick=\"logout()\">${t('logout')}</button></section>`;let value='';if(cfg.method==='pattern'){const grid=document.getElementById('accountUnlockGrid'),label=document.getElementById('accountUnlockPatternText');grid.addEventListener('click',e=>{const b=e.target.closest('[data-dot]');if(b&&!value.includes(b.dataset.dot)&&value.length<9){value+=b.dataset.dot;b.classList.add('primary');label.textContent=value.split('').join(' · ')}});document.getElementById('accountUnlockClear').onclick=()=>{value='';grid.querySelectorAll('button').forEach(b=>b.classList.remove('primary'));label.textContent=''}}document.getElementById('accountUnlockButton').onclick=async()=>{const candidate=cfg.method==='pattern'?value:document.getElementById('accountUnlockSecret').value;const err=document.getElementById('accountUnlockError');if(cfg.method==='pattern'&&(!/^[1-9]{4,9}$/.test(candidate)||new Set(candidate).size<4)){err.textContent=t('lockWrong');err.classList.remove('hidden');return}if(await lockDigest(candidate,cfg.salt)===cfg.hash){accountUnlocked=true;renderHome()}else{err.textContent=t('lockWrong');err.classList.remove('hidden');value='';if(cfg.method==='pattern')document.getElementById('accountUnlockClear').click();else document.getElementById('accountUnlockSecret').value=''}};document.getElementById('accountUnlockSecret')?.addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('accountUnlockButton').click()})}
 function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function logout(){stopDriverLocation();token='';account=null;accountUnlocked=false;window.MeshwariSession?.removeToken();start()}
+function logout(){stopDriverLocation();stopDriverVoiceCall(false);token='';account=null;accountUnlocked=false;window.MeshwariSession?.removeToken();start()}
 async function factoryReset(){if(!confirm(t('factoryConfirm')))return;try{if(accountLockKey())localStorage.removeItem(accountLockKey());token='';account=null;accountUnlocked=false;for(const k of ['mw_token','mw_lang','mw_theme'])localStorage.removeItem(k);await window.MeshwariSession?.removeToken();sessionStorage.removeItem('mw_token');if('serviceWorker'in navigator){const regs=await navigator.serviceWorker.getRegistrations();await Promise.all(regs.map(r=>r.unregister()))}if('caches'in window){const keys=await caches.keys();await Promise.all(keys.filter(k=>/mesh|mw|pwa/i.test(k)).map(k=>caches.delete(k)))}alert(t('resetDone'));location.reload()}catch(e){alert(e.message||t('error'))}}
 
 // Delegated ripple: covers every current and future button in passenger/driver UI.
@@ -310,14 +310,103 @@ async function openDriverPretripChat(id){
   const d=await api('/pretrip-chats/'+id,undefined,'GET'),c=d.chat,box=document.getElementById('driverPretripContent');
   if(!box)return;
   box.innerHTML='<div class="notice">محادثة مع راكب · '+escapeHtml(c.dropoff_address||'')+'</div><div id="driverChatMessages" class="small my-2">'+(d.messages||[]).map(m=>'<p class="mb-2">'+(Number(m.sender_id)===Number(account.id)?'أنا':'الراكب')+': '+escapeHtml(m.message)+'</p>').join('')+'</div>'+
+  '<div id="driverIncomingCall" class="hidden" style="border:1px solid #20d978;border-radius:14px;padding:10px;margin:8px 0;background:#07372c;color:#d9ffeb;font-weight:900">📞 طلب اتصال صوتي من الراكب <div style="display:flex;gap:6px;margin-top:8px"><button id="driverCallAccept" class="primary" style="flex:1">قبول</button><button id="driverCallReject" class="danger" style="flex:1">رفض</button></div></div>'+
+  '<div id="driverLiveCall" class="hidden" style="border:1px solid #13c8ed;border-radius:14px;padding:10px;margin:8px 0;background:#08263a;color:#dff8ff"><b>📞 اتصال صوتي مع الراكب</b> <span id="driverCallTimer">00:00</span><div style="display:flex;gap:6px;margin-top:8px"><button id="driverCallMute" class="gold" style="flex:1">كتم</button><button id="driverCallHangup" class="danger" style="flex:1">إنهاء</button></div></div>'+
   (c.status==='agreed'?'<p class="notice">الأجرة المقترحة: '+escapeHtml(c.agreed_fare)+' ريال</p>':'<div class="flex gap-2"><input id="driverChatInput" placeholder="اكتب للراكب..." style="margin:0"><button id="driverChatSend" class="primary">إرسال</button></div><label>الأجرة المقترحة (ريال)<input id="driverFareInput" type="number" min="1" step="0.01"></label><button id="driverAgreeFare" class="primary w-full">إرسال الأجرة والاتفاق</button>')+
   '<button id="driverChatBack" class="tab w-full mt-2">رجوع للمحادثات</button>';
   if(c.status!=='agreed'){
    document.getElementById('driverChatSend').onclick=async()=>{const message=document.getElementById('driverChatInput').value.trim();if(!message)return;try{await api('/pretrip-chats/'+id+'/messages',{message},'POST');await openDriverPretripChat(id)}catch(e){alert(e.message)}};
    document.getElementById('driverAgreeFare').onclick=async()=>{const fare=document.getElementById('driverFareInput').value;if(!fare||Number(fare)<=0)return alert('أدخل أجرة صحيحة');try{await api('/pretrip-chats/'+id+'/agreement',{fare},'POST');await loadDriverWork()}catch(e){alert(e.message)}};
   }
-  document.getElementById('driverChatBack').onclick=()=>{driverOpenChatId=null;loadDriverWork()};
+  document.getElementById('driverChatBack').onclick=()=>{stopDriverVoiceCall(false);driverOpenChatId=null;loadDriverWork()};
+  document.getElementById('driverCallAccept').onclick=acceptDriverCall;
+  document.getElementById('driverCallReject').onclick=rejectDriverCall;
+  document.getElementById('driverCallMute').onclick=()=>{driverCall.muted=!driverCall.muted;if(driverCall.localStream)driverCall.localStream.getAudioTracks().forEach(tr=>{tr.enabled=!driverCall.muted});const btn=document.getElementById('driverCallMute');if(btn)btn.textContent=driverCall.muted?'تشغيل الصوت':'كتم'};
+  document.getElementById('driverCallHangup').onclick=()=>stopDriverVoiceCall(true);
+  startDriverCallSignalPolling(id);
  }catch(e){alert(e.message)}
+}
+const DRIVER_RTC_CONFIG={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]};
+let driverCall={chatId:null,pc:null,localStream:null,timerId:null,seconds:0,active:false,muted:false,lastSignalId:0};
+function formatDriverCallDuration(sec){return String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0')}
+async function sendDriverCallSignal(chatId,payload){try{await api('/pretrip-chats/'+chatId+'/call-signal',{payload:{...payload,from:'driver'}},'POST')}catch(_){}}
+function driverAudioEl(){let el=document.getElementById('driverRemoteAudio');if(!el){el=document.createElement('audio');el.id='driverRemoteAudio';el.autoplay=true;el.playsInline=true;el.style.display='none';document.body.appendChild(el);}return el}
+function createDriverPeerConnection(chatId){
+ if(driverCall.pc){try{driverCall.pc.close()}catch(_){}}
+ const pc=new RTCPeerConnection(DRIVER_RTC_CONFIG);
+ if(driverCall.localStream)driverCall.localStream.getTracks().forEach(track=>pc.addTrack(track,driverCall.localStream));
+ pc.ontrack=event=>{const el=driverAudioEl();if(event.streams&&event.streams[0]){el.srcObject=event.streams[0];el.play().catch(()=>{})}};
+ pc.onicecandidate=event=>{if(event.candidate)sendDriverCallSignal(chatId,{type:'ice',candidate:event.candidate})};
+ driverCall.pc=pc;
+ return pc;
+}
+function showDriverLiveCall(){const live=document.getElementById('driverLiveCall'),incoming=document.getElementById('driverIncomingCall');if(incoming)incoming.classList.add('hidden');if(live)live.classList.remove('hidden');if(driverCall.timerId)clearInterval(driverCall.timerId);driverCall.timerId=setInterval(()=>{driverCall.seconds+=1;const lbl=document.getElementById('driverCallTimer');if(lbl)lbl.textContent=formatDriverCallDuration(driverCall.seconds)},1000);const lbl0=document.getElementById('driverCallTimer');if(lbl0)lbl0.textContent=formatDriverCallDuration(driverCall.seconds)}
+function resetDriverCallState(){if(driverCall.timerId){clearInterval(driverCall.timerId);driverCall.timerId=null}if(driverCall.pc){try{driverCall.pc.close()}catch(_){}driverCall.pc=null}if(driverCall.localStream){driverCall.localStream.getTracks().forEach(tr=>tr.stop());driverCall.localStream=null}const el=document.getElementById('driverRemoteAudio');if(el)el.srcObject=null;driverCall={chatId:driverCall.chatId,pc:null,localStream:null,timerId:null,seconds:0,active:false,muted:false,lastSignalId:driverCall.lastSignalId};const live=document.getElementById('driverLiveCall'),incoming=document.getElementById('driverIncomingCall');if(live)live.classList.add('hidden');if(incoming)incoming.classList.add('hidden')}
+async function stopDriverVoiceCall(notifyPeer=true){
+ if(notifyPeer&&driverCall.chatId)await sendDriverCallSignal(driverCall.chatId,{type:'hangup'});
+ resetDriverCallState();
+}
+async function acceptDriverCall(){
+ if(!driverCall.chatId)return;
+ const banner=document.getElementById('driverIncomingCall');
+ if(banner)banner.classList.add('hidden');
+ try{driverCall.localStream=await navigator.mediaDevices.getUserMedia({audio:true,video:false})}catch(_){}
+ driverCall.active=true;driverCall.seconds=0;
+ showDriverLiveCall();
+ await handleDriverCallOffer();
+}
+async function rejectDriverCall(){
+ if(!driverCall.chatId)return;
+ pendingDriverOffer=null;
+ await sendDriverCallSignal(driverCall.chatId,{type:'hangup'});
+ resetDriverCallState();
+}
+async function handleDriverCallOffer(){
+ if(!driverCall.chatId)return;
+ if(!pendingDriverOffer)return;
+ try{
+  const pc=createDriverPeerConnection(driverCall.chatId);
+  await pc.setRemoteDescription(new RTCSessionDescription(pendingDriverOffer));
+  const answer=await pc.createAnswer();
+  await pc.setLocalDescription(answer);
+  await sendDriverCallSignal(driverCall.chatId,{type:'answer',sdp:answer});
+  pendingDriverOffer=null;
+ }catch(_){}
+}
+let pendingDriverOffer=null;
+async function handleDriverCallSignal(sig){
+ if(!sig||sig.from==='driver')return;
+ const chatId=driverCall.chatId;
+ if(!chatId)return;
+ if(sig.type==='offer'){
+  pendingDriverOffer=sig.sdp;
+  driverCall.chatId=chatId;driverCall.lastSignalId=driverCall.lastSignalId;
+  const banner=document.getElementById('driverIncomingCall');
+  if(banner&&!driverCall.active)banner.classList.remove('hidden');
+  if(driverCall.active)await handleDriverCallOffer();
+ }else if(sig.type==='answer'&&driverCall.pc){
+  try{await driverCall.pc.setRemoteDescription(new RTCSessionDescription(sig.sdp))}catch(_){}
+ }else if(sig.type==='ice'&&sig.candidate&&driverCall.pc){
+  try{await driverCall.pc.addIceCandidate(new RTCIceCandidate(sig.candidate))}catch(_){}
+ }else if(sig.type==='hangup'){
+  pendingDriverOffer=null;
+  resetDriverCallState();
+ }
+}
+function startDriverCallSignalPolling(chatId){
+ if(driverCall.chatId!==chatId){driverCall.chatId=chatId;driverCall.lastSignalId=0;resetDriverCallState()}
+ (async()=>{try{await openDriverCallSignalPoll(chatId)}catch(_){}})();
+}
+async function openDriverCallSignalPoll(chatId){
+ if(!token||driverCall.chatId!==chatId)return;
+ try{
+  const res=await api('/pretrip-chats/'+chatId+'/call-signal?after='+driverCall.lastSignalId,undefined,'GET');
+  const signals=res.signals||[];
+  for(const item of signals){
+   if(item.id&&item.id>driverCall.lastSignalId)driverCall.lastSignalId=item.id;
+   await handleDriverCallSignal(item.payload||item);
+  }
+ }catch(_){}
 }
 const oldRenderHome=window.renderHome;
 if(typeof oldRenderHome==='function')window.renderHome=function(){
@@ -326,7 +415,7 @@ if(typeof oldRenderHome==='function')window.renderHome=function(){
  if(account?.role==='driver'&&!account.is_off_duty)startDriverIdleLocation();else stopDriverLocation();
 };
 
-window.addEventListener('load',()=>{setTimeout(loadDriverWork,100);if(account?.role==='driver'&&!account.is_off_duty)startDriverIdleLocation();if(driverPanelTimer)clearInterval(driverPanelTimer);driverPanelTimer=setInterval(loadDriverWork,8000)});
+window.addEventListener('load',()=>{setTimeout(loadDriverWork,100);if(account?.role==='driver'&&!account.is_off_duty)startDriverIdleLocation();if(driverPanelTimer)clearInterval(driverPanelTimer);driverPanelTimer=setInterval(()=>{loadDriverWork();if(driverOpenChatId)openDriverCallSignalPoll(driverOpenChatId)},8000)});
 window.addEventListener('beforeunload',stopDriverLocation);
 })();
 </script>

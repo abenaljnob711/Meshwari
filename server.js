@@ -570,6 +570,17 @@ async function initDb() {
     );
     CREATE INDEX IF NOT EXISTS mesh_pretrip_messages_chat_idx
       ON mesh_pretrip_chat_messages(chat_id,created_at,id);
+    CREATE TABLE IF NOT EXISTS mesh_pretrip_call_signals (
+      id BIGSERIAL PRIMARY KEY,
+      chat_id BIGINT NOT NULL REFERENCES mesh_pretrip_chats(id) ON DELETE CASCADE,
+      sender_id BIGINT NOT NULL REFERENCES mesh_accounts(id) ON DELETE CASCADE,
+      payload JSONB NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS mesh_pretrip_call_signals_chat_idx
+      ON mesh_pretrip_call_signals(chat_id,id);
+    CREATE INDEX IF NOT EXISTS mesh_pretrip_call_signals_expiry_idx
+      ON mesh_pretrip_call_signals(created_at);
   `);
 
   // Migration: preserve the existing Render admin login once, then use database credentials.
@@ -1124,6 +1135,56 @@ app.delete('/api/pretrip-chats/:id',auth,role('passenger','driver'),asyncHandler
   if(!result.rowCount)return res.status(404).json({error:'المحادثة غير موجودة أو مغلقة'});
   await pool.query('DELETE FROM mesh_pretrip_chat_messages WHERE chat_id=$1',[id]);
   res.json({ok:true});
+}));
+
+/* WebRTC call signalling: only the two participants of an active pretrip chat may
+   exchange ephemeral signals. Signals expire within two minutes and are purged
+   aggressively; no phone numbers or personal data ever pass through here. */
+const callSignalLimiter = rateLimit({
+  windowMs: 60 * 1000, limit: 240,
+  standardHeaders: true, legacyHeaders: false
+});
+
+async function requireChatParticipant(id, req) {
+  if(!Number.isSafeInteger(id))return { error: [400, 'رقم المحادثة غير صحيح'] };
+  const chat=await pool.query(
+    `SELECT c.id,c.passenger_id,c.driver_id FROM mesh_pretrip_chats c
+     JOIN mesh_accounts p ON p.id=c.passenger_id
+     JOIN mesh_accounts d ON d.id=c.driver_id AND d.province=p.province
+     WHERE c.id=$1 AND (c.passenger_id=$2 OR c.driver_id=$2)
+       AND c.status IN ('open','agreed') AND c.expires_at>NOW()`,
+    [id,req.user.sub]);
+  if(!chat.rowCount)return { error: [404, 'المحادثة غير متاحة'] };
+  return { chat: chat.rows[0] };
+}
+
+app.post('/api/pretrip-chats/:id/call-signal',auth,role('passenger','driver'),callSignalLimiter,asyncHandler(async(req,res)=>{
+  const id=Number(req.params.id);
+  const payload=req.body?.payload;
+  if(!payload||typeof payload!=='object'||Array.isArray(payload))
+    return res.status(400).json({error:'إشارة اتصال غير صحيحة'});
+  if(!['offer','answer','ice','hangup'].includes(payload.type))
+    return res.status(400).json({error:'نوع إشارة غير مدعوم'});
+  const checked=await requireChatParticipant(id,req);
+  if(checked.error)return res.status(checked.error[0]).json({error:checked.error[1]});
+  await pool.query('DELETE FROM mesh_pretrip_call_signals WHERE created_at<NOW()-INTERVAL \'2 minutes\'');
+  const signalType=clean(payload.type,10);
+  const stored=await pool.query(
+    'INSERT INTO mesh_pretrip_call_signals(chat_id,sender_id,payload) VALUES($1,$2,$3) RETURNING id',
+    [id,req.user.sub,{type:signalType,sdp:payload.sdp??null,candidate:payload.candidate??null,from:clean(String(payload.from||req.user.role),12)}]);
+  res.status(201).json({ok:true,id:stored.rows[0].id});
+}));
+
+app.get('/api/pretrip-chats/:id/call-signal',auth,role('passenger','driver'),callSignalLimiter,asyncHandler(async(req,res)=>{
+  const id=Number(req.params.id);
+  const after=Number(req.query.after||0);
+  const checked=await requireChatParticipant(id,req);
+  if(checked.error)return res.status(checked.error[0]).json({error:checked.error[1]});
+  await pool.query('DELETE FROM mesh_pretrip_call_signals WHERE created_at<NOW()-INTERVAL \'2 minutes\'');
+  const rows=await pool.query(
+    'SELECT id,payload,created_at FROM mesh_pretrip_call_signals WHERE chat_id=$1 AND sender_id<>$2 AND id>$3 ORDER BY id ASC LIMIT 50',
+    [id,req.user.sub,Number.isFinite(after)?Math.max(0,Math.floor(after)):0]);
+  res.json({signals:rows.rows});
 }));
 
 /* Passenger creates a request for the selected nearby driver. */
