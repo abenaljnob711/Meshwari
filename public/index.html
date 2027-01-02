@@ -24,7 +24,7 @@ button:active{filter:brightness(.92);transform:scale(.985)}
 .passenger-topbar{position:sticky;top:0;z-index:40;background:var(--card);color:var(--fg);padding:12px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px;box-shadow:0 2px 10px #00000008}
 .location-pill{flex:1;min-width:0;background:var(--green-soft);color:#065f46;border-radius:999px;padding:8px 14px;display:flex;align-items:center;gap:8px;font-size:14px;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 [data-theme=dark] .location-pill{color:#6ee7b7}
-.location-pin-icon{width:22px;height:22px;border-radius:50%;background:#10b981;color:#fff;display:grid;place-items:center;font-size:12px;flex:0 0 22px}
+.location-pin-svg{width:24px;height:32px;flex:0 0 24px;display:block}.location-pin-icon{width:22px;height:22px;border-radius:50%;background:#10b981;color:#fff;display:grid;place-items:center;font-size:12px;flex:0 0 22px}
 .topbar-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto}
 .top-mini-btn{background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:999px;padding:6px 10px;font-size:12px;font-weight:800;min-height:34px}
 
@@ -176,8 +176,8 @@ main#app{padding:12px 14px 20px;flex:1}
 <div class="wrap">
  <header class="passenger-topbar">
   <div class="location-pill" id="headerLocationPill">
-   <span class="location-pin-icon">📍</span>
-   <span id="headerLocationText">الموقع الحالي • المكلا، حضرموت، الشحر</span>
+   <span class="location-pin-icon"><svg class="location-pin-svg" viewBox="0 0 48 64" aria-hidden="true"><path d="M24 2C11.85 2 2 11.85 2 24c0 16 22 38 22 38s22-22 22-38C46 11.85 36.15 2 24 2Z" fill="#0878df"/><circle cx="24" cy="24" r="14" fill="#fff"/></svg>
+   <span id="headerLocationText">اليمن</span>
   </div>
   <div class="topbar-actions">
    <button class="top-mini-btn" type="button" onclick="refreshMeshwariPage(this)" title="تحديث">↻</button>
@@ -249,7 +249,7 @@ const app=document.getElementById('app');
 
 const dict={
  ar:{
-  currentLocPrefix:'الموقع الحالي • ',region:'المكلا، حضرموت، الشحر',
+  currentLocPrefix:'',region:'اليمن',
   homeTab:'الرئيسية',tripsTab:'رحلاتي',ratingsTab:'تقييم السائقين',accountTab:'حسابي',
   youHere:'موقعي (أخضر)',pickupMain:'موقعي الحالي • المكلا، حضرموت، الشحر',pickupSub:'المكلا، حضرموت، الشحر',
   newDest:'وجهة جديدة +',destPlaceholder:'الوجهة وين رايح (دبوس أحمر)',
@@ -274,7 +274,7 @@ const dict={
   cancel:'إلغاء',error:'حدث خطأ، حاول مرة أخرى'
  },
  en:{
-  currentLocPrefix:'Current Location • ',region:'Mukalla, Hadhramaut, Ash Shihr',
+  currentLocPrefix:'',region:'Yemen',
   homeTab:'Home',tripsTab:'My Trips',ratingsTab:'Rate Drivers',accountTab:'Account',
   youHere:'My Location (Green)',pickupMain:'My Location • Mukalla, Hadhramaut, Ash Shihr',pickupSub:'Mukalla, Hadhramaut, Ash Shihr',
   newDest:'New Destination +',destPlaceholder:'Destination (Red pin)',
@@ -306,7 +306,7 @@ function passengerGovernorateSelect(id='passengerProvince',selected=''){return `
 function setDir(){
  document.documentElement.lang=lang;
  document.documentElement.dir=lang==='ar'?'rtl':'ltr';
- document.getElementById('headerLocationText').textContent=t('currentLocPrefix')+t('region');
+ const loc=document.getElementById('headerLocationText');if(loc&&!passengerLocationAcquired)loc.textContent=lang==='ar'?'اليمن':'Yemen';
  const navMap={home:'homeTab',trips:'tripsTab',ratings:'ratingsTab',account:'accountTab'};
  document.querySelectorAll('#passengerBottomNav .passenger-nav-btn').forEach(btn=>{
   const span=btn.querySelector('span');
@@ -337,17 +337,15 @@ async function api(path,body,method='POST'){
  return d;
 }
 
-function passengerDocumentInput(id,label){return `<label class="block mt-3">${label}<input id="${id}" type="file" accept="image/*" capture="environment" style="display:block;margin-top:8px"><small class="muted small">اختر صورة واضحة من الكاميرا أو المعرض</small></label>`}
-function passengerImageDataUrl(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(Error('تعذرت قراءة الصورة'));reader.onload=()=>{const img=new Image();img.onerror=()=>reject(Error('ملف الصورة غير صالح'));img.onload=()=>{const scale=Math.min(1,1600/Math.max(img.width,img.height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);let dataUrl=canvas.toDataURL('image/jpeg',0.78);if(dataUrl.length>2.55*1024*1024)dataUrl=canvas.toDataURL('image/jpeg',0.62);if(dataUrl.length>2.55*1024*1024)return reject(Error('حجم الصورة كبير. اختر صورة أصغر.'));resolve({dataUrl,fileName:(file.name||'identity').replace(/[^\\w.\\-ء-ي]/g,'_').slice(0,100)+'.jpg'});};img.src=reader.result;};reader.readAsDataURL(file);});}
 function renderPassengerAuth(mode='register'){
  account=null;document.getElementById('passengerBottomNav').style.display='none';
  const login=mode==='login';
- app.innerHTML=`<section class="mw-card" style="margin:18px 14px;padding:18px"><h2 style="font-size:20px;font-weight:900;margin-bottom:8px">مشواري — تسجيل الراكب</h2><p class="muted small mb-3">${login?'أدخل رقم البطاقة لطلب رمز الدخول':'أنشئ حساب الراكب لإكمال الدخول إلى مشواري'}</p><form id="passengerAuthForm">${login?`<label>رقم البطاقة<input id="passengerNationalId" inputmode="numeric" required></label>`:`<label>الاسم الكامل<input id="passengerFullName" required maxlength="150"></label><label>اللقب (اختياري)<input id="passengerNickname" maxlength="100"></label><label>المحافظة${passengerGovernorateSelect()}</label><label>رقم البطاقة<input id="passengerNationalId" inputmode="numeric" required></label><label>رقم الجوال<div style="display:grid;grid-template-columns:105px 1fr;gap:8px"><select id="passengerCountry"><option value="+967">اليمن +967</option></select><input id="passengerPhone" inputmode="tel" required></div></label><hr style="margin:14px 0;border-color:var(--border)"><h3 style="font-weight:800">مستندات الهوية</h3>${passengerDocumentInput('passengerIdFront','صورة البطاقة الشخصية — الوجه الأمامي')}${passengerDocumentInput('passengerIdBack','صورة البطاقة الشخصية — الوجه الخلفي')}`}</form><button type="submit" form="passengerAuthForm" class="btn-trip-main" style="width:100%;justify-content:center;margin-top:14px">${login?'طلب رمز الدخول':'إرسال طلب التسجيل'}</button><button type="button" class="mw-card" style="width:100%;margin-top:10px;text-align:center" onclick="renderPassengerAuth('${login?'register':'login'}')">${login?'إنشاء حساب راكب':'لدي حساب — دخول'}</button><p id="passengerAuthMessage" class="notice hidden"></p></section>`;
- document.getElementById('passengerAuthForm').onsubmit=async e=>{e.preventDefault();const button=document.querySelector('button[form="passengerAuthForm"]'),msg=document.getElementById('passengerAuthMessage');button.disabled=true;msg.classList.remove('hidden');try{const nationalId=document.getElementById('passengerNationalId').value.trim();if(login){await api('/auth/request-code',{nationalId});renderPassengerOtp(nationalId);return;}const front=document.getElementById('passengerIdFront').files[0],back=document.getElementById('passengerIdBack').files[0];if(!front||!back)throw Error('أرفق صورتي البطاقة الأمامية والخلفية');const frontData=await passengerImageDataUrl(front),backData=await passengerImageDataUrl(back);const body={role:MESH_APP_ROLE,fullName:document.getElementById('passengerFullName').value.trim(),nickname:document.getElementById('passengerNickname').value.trim(),province:document.getElementById('passengerProvince').value,nationalId,phone:document.getElementById('passengerCountry').value+document.getElementById('passengerPhone').value.trim(),documents:[{type:'national_id_front',dataUrl:frontData.dataUrl,fileName:frontData.fileName},{type:'national_id_back',dataUrl:backData.dataUrl,fileName:backData.fileName}]};await api('/register',body);msg.textContent='تم استلام طلب التسجيل، وهو بانتظار مراجعة واعتماد الإدارة.';msg.classList.remove('hidden');document.getElementById('passengerAuthForm').reset();}catch(err){msg.textContent=err.message;msg.classList.remove('hidden');}finally{if(document.getElementById('passengerAuthForm'))button.disabled=false;}};
+ app.innerHTML=`<section class="mw-card" style="margin:18px 14px;padding:18px"><h2 style="font-size:20px;font-weight:900;margin-bottom:8px">مشواري — تسجيل الراكب</h2><p class="muted small mb-3">${login?'أدخل رقم الجوال لطلب رمز الدخول':'أنشئ حساب الراكب لإكمال الدخول إلى مشواري'}</p><form id="passengerAuthForm">${login?`<label>رقم الجوال<div style="display:grid;grid-template-columns:105px 1fr;gap:8px"><select id="passengerCountry"><option value="+967">اليمن +967</option></select><input id="passengerPhone" inputmode="tel" required></div></label>`:`<label>الاسم كما في البطاقة<input id="passengerFullName" required maxlength="150"></label><label>رقم الجوال<div style="display:grid;grid-template-columns:105px 1fr;gap:8px"><select id="passengerCountry"><option value="+967">اليمن +967</option></select><input id="passengerPhone" inputmode="tel" required></div></label>`}</form><button type="submit" form="passengerAuthForm" class="btn-trip-main" style="width:100%;justify-content:center;margin-top:14px">${login?'طلب رمز الدخول':'إرسال طلب التسجيل'}</button><button type="button" class="mw-card" style="width:100%;margin-top:10px;text-align:center" onclick="renderPassengerAuth('${login?'register':'login'}')">${login?'إنشاء حساب راكب':'لدي حساب — دخول'}</button><p id="passengerAuthMessage" class="notice hidden"></p></section>`;
+ document.getElementById('passengerAuthForm').onsubmit=async e=>{e.preventDefault();const button=document.querySelector('button[form="passengerAuthForm"]'),msg=document.getElementById('passengerAuthMessage');button.disabled=true;msg.classList.remove('hidden');try{const phone=document.getElementById('passengerCountry').value+document.getElementById('passengerPhone').value.trim();if(login){await api('/auth/request-code',{phone,role:'passenger'});renderPassengerOtp(phone);return;}const body={role:'passenger',fullName:document.getElementById('passengerFullName').value.trim(),phone};await api('/register',body);msg.textContent='تم استلام طلب التسجيل، وهو بانتظار مراجعة واعتماد الإدارة.';msg.classList.remove('hidden');document.getElementById('passengerAuthForm').reset();}catch(err){msg.textContent=err.message;msg.classList.remove('hidden');}finally{if(document.getElementById('passengerAuthForm'))button.disabled=false;}};
 }
-function renderPassengerOtp(nationalId){
+function renderPassengerOtp(phone){
  app.innerHTML=`<section class="mw-card" style="margin:18px 14px;padding:18px"><h2 style="font-weight:900;font-size:20px">تأكيد الدخول</h2><p class="muted small mt-2">أدخل رمز الدخول المكوّن من 6 أرقام</p><input id="passengerOtp" maxlength="6" inputmode="numeric" placeholder="000000"><button id="passengerVerify" class="btn-trip-main" style="width:100%;justify-content:center;margin-top:12px">تأكيد الدخول</button><p id="passengerOtpMessage" class="notice hidden"></p><button class="mw-card w-full mt-2" onclick="renderPassengerAuth('login')">رجوع</button></section>`;
- document.getElementById('passengerVerify').onclick=async()=>{const msg=document.getElementById('passengerOtpMessage');try{const d=await api('/auth/verify-code',{nationalId,code:document.getElementById('passengerOtp').value.trim()});if(d.account?.role!==MESH_APP_ROLE)throw Error('هذا الحساب ليس حساب راكب');token=d.token;localStorage.setItem('mw_token',token);await enterPassengerApp();}catch(err){msg.textContent=err.message;msg.classList.remove('hidden');}};
+ document.getElementById('passengerVerify').onclick=async()=>{const msg=document.getElementById('passengerOtpMessage');try{const d=await api('/auth/verify-code',{phone,role:'passenger',code:document.getElementById('passengerOtp').value.trim()});if(d.account?.role!=='passenger')throw Error('هذا الحساب ليس حساب راكب');token=d.token;localStorage.setItem('mw_token',token);await enterPassengerApp();}catch(err){msg.textContent=err.message;msg.classList.remove('hidden');}};
 }
 async function enterPassengerApp(){
  const d=await api('/me',undefined,'GET');if(d.account?.role!==MESH_APP_ROLE)throw Error('هذا التطبيق مخصص للراكب');account=d.account;document.getElementById('passengerBottomNav').style.display='';const cfg=getLocalLockConfig();if(cfg&&!accountUnlocked)showAccountUnlock(cfg);else switchPassengerTab('home');
@@ -372,7 +370,7 @@ function renderHomeScreen(){
  app.innerHTML=`
   <div class="map-box-wrap">
    <div id="passengerMap" role="application" aria-label="خريطة تحديد موقع الانطلاق والوجهة"></div>
-   <div class="map-city-badge">📍 ${escapeHtml(t('region'))}</div>
+   <div class="map-city-badge"><svg class="location-pin-svg" viewBox="0 0 48 64" aria-hidden="true"><path d="M24 2C11.85 2 2 11.85 2 24c0 16 22 38 22 38s22-22 22-38C46 11.85 36.15 2 24 2Z" fill="#0878df"/><circle cx="24" cy="24" r="14" fill="#fff"/></svg> <span id="mapCityLocationText">اليمن</span></div>
    <div class="map-you-badge">${escapeHtml(t('youHere'))}</div><div class="mw-map-label-control" style="position:absolute;z-index:30;top:10px;right:10px;background:#fff;color:#111;padding:6px 9px;border-radius:10px;font-size:12px"><label for="mapLabelScale">حجم أسماء الخريطة</label><select id="mapLabelScale" onchange="setPassengerMapLabelScale(this.value)" style="min-height:30px;padding:3px;margin:3px 0 0"><option value="small">صغير</option><option value="medium" selected>متوسط</option><option value="large">كبير</option></select></div>
    <div id="passengerMapError" class="notice hidden" style="position:absolute;z-index:20;bottom:10px;left:10px;right:10px;background:var(--card)">تعذر تحميل الخريطة.<button type="button" class="dest-new-btn" onclick="retryPassengerMap()">إعادة المحاولة</button></div>
   </div>
@@ -390,7 +388,7 @@ function renderHomeScreen(){
     <button type="button" class="dest-new-btn" onclick="openDestinationPrompt()">${escapeHtml(t('newDest'))}</button>
     <div class="dest-input-wrap" onclick="openDestinationPrompt()">
      <span class="dest-placeholder" id="destLabelText">${escapeHtml(destinationText||t('destPlaceholder'))}</span>
-     <span class="search-circle-icon">📍</span>
+     <span class="search-circle-icon"><svg class="location-pin-svg" viewBox="0 0 48 64" aria-hidden="true"><path d="M24 2C11.85 2 2 11.85 2 24c0 16 22 38 22 38s22-22 22-38C46 11.85 36.15 2 24 2Z" fill="#e53935"/><circle cx="24" cy="24" r="14" fill="#fff"/></svg></span>
     </div>
    </div>
    <div id="destEditorBox" class="hidden mt-2">
@@ -493,10 +491,7 @@ function renderHomeScreen(){
  locatePassengerNow();
 }
 
-function createPinElement(color,symbol){
- const el=document.createElement('div');el.style.cssText=`width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${color};border:3px solid #fff;box-shadow:0 3px 10px #0005;display:grid;place-items:center;color:#fff;font-weight:900`;
- const inner=document.createElement('span');inner.textContent=symbol;inner.style.transform='rotate(45deg)';el.appendChild(inner);return el;
-}
+function createPinElement(color){const el=document.createElement('div');el.style.width='48px';el.style.height='64px';el.style.filter='drop-shadow(0 3px 5px #0005)';el.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 64" width="48" height="64"><path d="M24 2C11.85 2 2 11.85 2 24c0 16 22 38 22 38s22-22 22-38C46 11.85 36.15 2 24 2Z" fill="${color}" stroke="#fff" stroke-width="2"/><circle cx="24" cy="24" r="14" fill="#fff"/></svg>`;return el;}
 function setPassengerMapError(message){const el=document.getElementById('passengerMapError');if(el){el.textContent=message;el.classList.remove('hidden');}}
 function initPassengerMap(){
  const el=document.getElementById('passengerMap');if(!el)return;
@@ -510,8 +505,8 @@ function initPassengerMap(){
    const err=document.getElementById('passengerMapError');if(err)err.classList.add('hidden');
    try{const layers=passengerMap.getStyle().layers||[],labelLayer=layers.find(x=>x.type==='symbol'&&x.layout&&x.layout['text-field']);const source=labelLayer?.source||'openmaptiles';if(!passengerMap.getLayer('mesh-3d-buildings'))passengerMap.addLayer({id:'mesh-3d-buildings',source,'source-layer':'building',type:'fill-extrusion',minzoom:15,paint:{'fill-extrusion-color':'#b7b0a5','fill-extrusion-height':['coalesce',['get','render_height'],['get','height'],8],'fill-extrusion-base':['coalesce',['get','render_min_height'],['get','min_height'],0],'fill-extrusion-opacity':0.72}});if(Number(navigator.deviceMemory||2)>=4&&Number(navigator.hardwareConcurrency||2)>=4&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches)passengerMap.easeTo({pitch:42,duration:350});}catch(_){/* style may not include building data */}
    setPassengerMapLabelScale(document.getElementById('mapLabelScale')?.value||'medium');
-   if(passengerLocationAcquired)passengerUserMarker=new maplibregl.Marker({element:createPinElement('#10b981','●')}).setLngLat([userLatLng[1],userLatLng[0]]).addTo(passengerMap);
-   if(destLatLng)passengerDestinationMarker=new maplibregl.Marker({element:createPinElement('#ef4444','×')}).setLngLat([destLatLng[1],destLatLng[0]]).addTo(passengerMap);
+   if(passengerLocationAcquired)passengerUserMarker=new maplibregl.Marker({element:createPinElement('#0878df'),anchor:'bottom'}).setLngLat([userLatLng[1],userLatLng[0]]).addTo(passengerMap);
+   if(destLatLng)passengerDestinationMarker=new maplibregl.Marker({element:createPinElement('#e53935'),anchor:'bottom'}).setLngLat([destLatLng[1],destLatLng[0]]).addTo(passengerMap);
    if(destLatLng){passengerMap.addSource('passenger-route',{type:'geojson',data:{type:'Feature',geometry:{type:'LineString',coordinates:[[userLatLng[1],userLatLng[0]],[destLatLng[1],destLatLng[0]]]},properties:{}}});passengerMap.addLayer({id:'passenger-route-line',type:'line',source:'passenger-route',paint:{'line-color':'#ef4444','line-width':3,'line-dasharray':[2,2]}});}
    passengerMap.on('click',e=>{destLatLng=[e.lngLat.lat,e.lngLat.lng];destinationText=e.lngLat.lat.toFixed(5)+', '+e.lngLat.lng.toFixed(5);const lbl=document.getElementById('destLabelText');if(lbl)lbl.textContent=destinationText;const inp=document.getElementById('destInputField');if(inp)inp.value=destinationText;initPassengerMap();});
    setTimeout(()=>passengerMap&&passengerMap.resize(),150);
@@ -727,16 +722,7 @@ async function endPassengerVoiceCall(notifyPeer=true){
  if(activeTab==='home')renderHomeScreen();
 }
 
-function locatePassengerNow(force=false){
- if(!navigator.geolocation||(!force&&passengerLocationRequested))return;passengerLocationRequested=true;
- navigator.geolocation.getCurrentPosition(pos=>{
-  userLatLng=[pos.coords.latitude,pos.coords.longitude];passengerLocationAcquired=true;
-  pickupText='موقعي الحالي';pickupSubText='موقعي الحالي';
-  const el=document.getElementById('pickupMainLabel');
-  if(el)el.textContent=pickupText;
-  initPassengerMap();
- },()=>{});
-}
+async function locatePassengerNow(force=false){if(!navigator.geolocation||(!force&&passengerLocationRequested))return;passengerLocationRequested=true;navigator.geolocation.getCurrentPosition(async pos=>{userLatLng=[pos.coords.latitude,pos.coords.longitude];passengerLocationAcquired=true;const accuracy=Number(pos.coords.accuracy||99999);pickupText='موقعي الحالي';pickupSubText='موقعي الحالي';try{const r=await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=ar&lat='+encodeURIComponent(userLatLng[0])+'&lon='+encodeURIComponent(userLatLng[1]),{headers:{Accept:'application/json'}});if(r.ok){const a=(await r.json()).address||{};const city=a.city||a.municipality||'';const province=a.state||a.region||'';const area=a.neighbourhood||a.suburb||a.quarter||'';const knownProvince=YEMEN_GOVERNORATES.find(x=>x===province);if(knownProvince&&token&&account?.role==='passenger'&&account.province!==knownProvince){try{const updated=await api('/me',{fullName:account.full_name||account.fullName,nickname:account.nickname||'',province:knownProvince},'PATCH');account={...account,...updated.account};}catch(_){}}const parts=accuracy<=100?[area,city,province]:[city,province];const label=parts.filter(Boolean).join('، ');if(label){const h=document.getElementById('headerLocationText');if(h)h.textContent=label;const badge=document.getElementById('mapCityLocationText');if(badge)badge.textContent=label;pickupSubText=label;}}}catch(_){}const el=document.getElementById('pickupMainLabel');if(el)el.textContent=pickupText;const sub=document.querySelector('.pickup-sub');if(sub)sub.textContent=pickupSubText;initPassengerMap();if(passengerMap)passengerMap.flyTo({center:[userLatLng[1],userLatLng[0]],zoom:16,duration:450});},()=>{const h=document.getElementById('headerLocationText');if(h)h.textContent=lang==='ar'?'اليمن':'Yemen';},{enableHighAccuracy:true,maximumAge:0,timeout:15000});}
 
 function openDestinationPrompt(){
  const box=document.getElementById('destEditorBox');
