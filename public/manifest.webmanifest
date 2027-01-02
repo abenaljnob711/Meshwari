@@ -1,28 +1,25 @@
 {
   "id": "/",
-  "name": "مشواري - تطبيق النقل الذكي",
-  "short_name": "مشواري",
-  "description": "تطبيق مشواري للركاب والسائقين",
+  "name": "مشواري الراكب",
+  "short_name": "مشواري الراكب",
+  "description": "تطبيق مشواري للركاب",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "/",
-  "scope": "/",
   "display": "standalone",
-  "background_color": "#07110e",
-  "theme_color": "#07130f",
-  "orientation": "any",
+  "background_color": "#020d1b",
+  "theme_color": "#020d1b",
   "icons": [
     {
       "src": "/icon-192.png",
       "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
+      "type": "image/png"
     },
     {
       "src": "/icon-512.png",
       "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
+      "type": "image/png"
     }
-  ]
+  ],
+  "scope": "/"
 }
