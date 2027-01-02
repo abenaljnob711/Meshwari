@@ -570,17 +570,6 @@ async function initDb() {
     );
     CREATE INDEX IF NOT EXISTS mesh_pretrip_messages_chat_idx
       ON mesh_pretrip_chat_messages(chat_id,created_at,id);
-    CREATE TABLE IF NOT EXISTS mesh_pretrip_call_signals (
-      id BIGSERIAL PRIMARY KEY,
-      chat_id BIGINT NOT NULL REFERENCES mesh_pretrip_chats(id) ON DELETE CASCADE,
-      sender_id BIGINT NOT NULL REFERENCES mesh_accounts(id) ON DELETE CASCADE,
-      payload JSONB NOT NULL,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-    CREATE INDEX IF NOT EXISTS mesh_pretrip_call_signals_chat_idx
-      ON mesh_pretrip_call_signals(chat_id,id);
-    CREATE INDEX IF NOT EXISTS mesh_pretrip_call_signals_expiry_idx
-      ON mesh_pretrip_call_signals(created_at);
 
     -- Default-deny protection for every current public table and sequence.
     -- Catalog-driven enumeration also covers objects created outside this initDb
