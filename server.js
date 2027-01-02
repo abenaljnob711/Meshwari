@@ -271,7 +271,7 @@ async function initDb() {
     ALTER TABLE mesh_rate_limit_counters ENABLE ROW LEVEL SECURITY;
     CREATE TABLE IF NOT EXISTS mesh_accounts (
       id BIGSERIAL PRIMARY KEY,
-      national_id VARCHAR(30) UNIQUE NOT NULL,
+      national_id VARCHAR(30) UNIQUE,
       full_name VARCHAR(150) NOT NULL,
       phone VARCHAR(40) NOT NULL,
       role VARCHAR(20) NOT NULL CHECK (role IN ('passenger','driver')),
@@ -698,149 +698,96 @@ app.post('/api/admin/security/r2-self-test', auth, role('admin'), asyncHandler(a
 /* Registration */
 app.post('/api/register', registrationLimiter, asyncHandler(async (req, res) => {
   const requestedRole = req.body?.role;
-  const nationalId = clean(req.body?.nationalId, 30);
+  const nationalId = clean(req.body?.nationalId, 30) || null;
   const fullName = clean(req.body?.fullName, 150);
   const phone = clean(req.body?.phone, 40);
   const nickname = clean(req.body?.nickname, 100) || null;
-  const province = clean(req.body?.province, 100);
-  if (!['passenger', 'driver'].includes(requestedRole) || !validNationalId(nationalId) || !fullName || !phone) {
-    return res.status(400).json({ error: 'تحقق من نوع الحساب والاسم ورقم البطاقة والجوال' });
+  const province = clean(req.body?.province, 100) || null;
+  if (!['passenger', 'driver'].includes(requestedRole) || !fullName || !phone) {
+    return res.status(400).json({ error: 'تحقق من نوع الحساب والاسم ورقم الجوال' });
   }
-  if (!YEMEN_GOVERNORATES.has(province)) return res.status(400).json({ error: 'اختر محافظة صحيحة من محافظات اليمن' });
-  let identityDocuments;
-  try { identityDocuments = identityStorage.prepare(req.body?.documents, requestedRole); }
-  catch (error) { return res.status(400).json({ error: error.message }); }
-  if (!identityStorage.configured) return res.status(503).json({ error: 'تخزين مستندات الهوية غير مفعّل. لم يتم إنشاء الحساب حتى لا تضيع مستنداتك.' });
+  if (requestedRole === 'driver' && !YEMEN_GOVERNORATES.has(province)) return res.status(400).json({ error: 'اختر محافظة صحيحة من محافظات اليمن' });
+  if (requestedRole === 'passenger' && province && !YEMEN_GOVERNORATES.has(province)) return res.status(400).json({ error: 'المحافظة غير صحيحة' });
+  let identityDocuments = [];
+  if (requestedRole === 'driver') {
+    try { identityDocuments = identityStorage.prepare(req.body?.documents, requestedRole); }
+    catch (error) { return res.status(400).json({ error: error.message }); }
+    if (!identityStorage.configured) return res.status(503).json({ error: 'تخزين مستندات الهوية غير مفعّل. لم يتم إنشاء الحساب حتى لا تضيع مستنداتك.' });
+  }
 
   const client = await pool.connect();
   const uploadedIdentityKeys = [];
   let commitAttempted = false;
   try {
     await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`mesh-register:${requestedRole}:${phone}`]);
+    const old = await client.query(`SELECT id FROM mesh_accounts WHERE role=$1 AND phone=$2 FOR UPDATE`, [requestedRole, phone]);
+    if (old.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'يوجد حساب مسجل مسبقاً بهذا الرقم ونوع الحساب' });
+    }
     const policies = await getApprovalPolicies(client);
     const selectedMode = policies[requestedRole];
     const accountStatus = 'pending';
-    const verificationStatus = 'awaiting_documents';
-
-    const old = await client.query(
-      `SELECT id, role, status FROM mesh_accounts WHERE national_id = $1 FOR UPDATE`,
-      [nationalId]
-    );
-    if (old.rowCount) {
-      await client.query('ROLLBACK');
-      return res.status(409).json({
-        error: old.rows[0].role === requestedRole
-          ? 'الحساب مسجل مسبقاً'
-          : 'رقم البطاقة مرتبط بنوع حساب آخر ولا يمكن تغيير دوره'
-      });
-    }
-
+    const verificationStatus = requestedRole === 'driver' ? 'awaiting_documents' : 'not_required';
     let carValues = [];
     if (requestedRole === 'driver') {
       const car = req.body?.car || {};
-      carValues = [
-        clean(car.type, 120), clean(car.model, 120), clean(car.color, 120),
-        clean(car.plateNumber, 120), clean(car.registrationNumber, 120)
-      ];
-      if (carValues.some(value => !value)) {
-        await client.query('ROLLBACK');
-        return res.status(400).json({ error: 'أكمل بيانات السيارة والملكية واللوحة' });
-      }
+      carValues = [clean(car.type,120),clean(car.model,120),clean(car.color,120),clean(car.plateNumber,120),clean(car.registrationNumber,120)];
+      if (carValues.some(value => !value)) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'أكمل بيانات السيارة والملكية واللوحة' }); }
     }
-
     const inserted = await client.query(
-      `INSERT INTO mesh_accounts
-       (national_id, full_name, nickname, province, phone, role, status, approval_mode, verification_status)
+      `INSERT INTO mesh_accounts (national_id,full_name,nickname,province,phone,role,status,approval_mode,verification_status)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-      [nationalId, fullName, nickname, province, phone, requestedRole, accountStatus, selectedMode, verificationStatus]
+      [requestedRole === 'driver' ? nationalId : null, fullName, nickname, province, phone, requestedRole, accountStatus, selectedMode, verificationStatus]
     );
     const id = inserted.rows[0].id;
-
-    if (requestedRole === 'passenger') {
-      await client.query('INSERT INTO mesh_passenger_profiles(account_id) VALUES ($1)', [id]);
-    } else {
-      await client.query(
-        `INSERT INTO mesh_driver_profiles
-         (account_id, car_type, car_model, car_color, plate_number, registration_number)
-         VALUES ($1,$2,$3,$4,$5,$6)`,
-        [id, ...carValues]
-      );
-    }
+    if (requestedRole === 'passenger') await client.query('INSERT INTO mesh_passenger_profiles(account_id) VALUES ($1)', [id]);
+    else await client.query(
+      `INSERT INTO mesh_driver_profiles (account_id,car_type,car_model,car_color,plate_number,registration_number) VALUES ($1,$2,$3,$4,$5,$6)`,
+      [id,...carValues]
+    );
     for (const doc of identityDocuments) {
-      const objectKey = await identityStorage.put(id, doc);
-      uploadedIdentityKeys.push(objectKey);
-      await client.query(
-        `INSERT INTO mesh_identity_documents(account_id,document_type,object_key,file_name,content_type,size_bytes)
-         VALUES($1,$2,$3,$4,$5,$6)`,
-        [id, doc.type, objectKey, doc.fileName, doc.contentType, doc.body.length]
-      );
+      const objectKey = await identityStorage.put(id, doc); uploadedIdentityKeys.push(objectKey);
+      await client.query(`INSERT INTO mesh_identity_documents(account_id,document_type,object_key,file_name,content_type,size_bytes) VALUES($1,$2,$3,$4,$5,$6)`,
+        [id,doc.type,objectKey,doc.fileName,doc.contentType,doc.body.length]);
     }
-    await client.query(`UPDATE mesh_accounts SET verification_status='documents_submitted' WHERE id=$1`, [id]);
-    commitAttempted = true;
-    await client.query('COMMIT');
-    try {
-      await audit(null, `${requestedRole}_registration`, id, { approvalMode: selectedMode, verificationStatus: 'documents_submitted', documentCount: identityDocuments.length });
-    } catch (auditError) {
-      console.error('Registration audit write failed after successful commit:', auditError.message);
-    }
-
-    return res.status(201).json({
-      ok: true, status: accountStatus, approvalMode: selectedMode, verificationStatus: 'documents_submitted',
-      message: selectedMode === 'automatic'
-        ? 'تم استلام طلبك. خيار الاعتماد التلقائي محدد، لكن يلزم استكمال التحقق الآلي من الوثائق قبل التفعيل.'
-        : 'تم استلام طلبك وهو بانتظار مراجعة واعتماد الإدارة'
-    });
+    if (requestedRole === 'driver') await client.query(`UPDATE mesh_accounts SET verification_status='documents_submitted' WHERE id=$1`, [id]);
+    commitAttempted = true; await client.query('COMMIT');
+    try { await audit(null, `${requestedRole}_registration`, id, {approvalMode:selectedMode,verificationStatus:requestedRole==='driver'?'documents_submitted':'not_required',documentCount:identityDocuments.length}); }
+    catch (auditError) { console.error('Registration audit write failed after successful commit:', auditError.message); }
+    return res.status(201).json({ok:true,status:accountStatus,approvalMode:selectedMode,verificationStatus:requestedRole==='driver'?'documents_submitted':'not_required',message:'تم استلام طلب التسجيل وهو بانتظار مراجعة واعتماد الإدارة'});
   } catch (error) {
     if (!commitAttempted) {
-      let rollbackConfirmed = false;
-      try {
-        await client.query('ROLLBACK');
-        rollbackConfirmed = true;
-      } catch (rollbackError) {
-        console.error('Registration rollback outcome uncertain; uploaded identity objects retained:', rollbackError.message);
-      }
-      if (rollbackConfirmed) {
-        await Promise.allSettled(uploadedIdentityKeys.map(identityStorage.remove));
-      }
-    } else {
-      // COMMIT may have reached PostgreSQL even if the client received an error.
-      // Never delete objects after a commit attempt: metadata may already reference them.
-      console.error('Registration commit outcome uncertain; identity objects retained for reconciliation:', error.message);
-    }
-    if (error.code === '23505') return res.status(409).json({ error: 'الحساب مسجل مسبقاً' });
+      let rollbackConfirmed=false;
+      try { await client.query('ROLLBACK'); rollbackConfirmed=true; } catch (rollbackError) { console.error('Registration rollback outcome uncertain; uploaded identity objects retained:',rollbackError.message); }
+      if (rollbackConfirmed) await Promise.allSettled(uploadedIdentityKeys.map(identityStorage.remove));
+    } else console.error('Registration commit outcome uncertain; identity objects retained for reconciliation:',error.message);
+    if (error.code==='23505') return res.status(409).json({error:'يوجد حساب مسجل مسبقاً بهذا الرقم ونوع الحساب'});
     throw error;
-  } finally {
-    client.release();
-  }
+  } finally { client.release(); }
 }));
 
-/* Login code request */
+/* Login code request: phone is scoped by the selected account role. */
 app.post('/api/auth/request-code', authAttemptLimiter, asyncHandler(async (req, res) => {
-  const nationalId = clean(req.body?.nationalId, 30);
-  if (!validNationalId(nationalId)) return res.status(400).json({ error: 'رقم البطاقة غير صحيح' });
-
-  const result = await pool.query(
-    `SELECT id, role, status, lifecycle_state FROM mesh_accounts WHERE national_id = $1`, [nationalId]
-  );
-  if (!result.rowCount) return res.status(404).json({ error: 'الحساب غير موجود' });
-  const account = result.rows[0];
-  if (account.lifecycle_state !== 'open') {
-    return res.status(403).json({ error: 'الحساب مغلق أو موقوف ولا يمكن طلب رمز دخول' });
-  }
-  if (['blocked', 'rejected'].includes(account.status)) {
-    return res.status(403).json({ error: 'الحساب موقوف أو مرفوض' });
-  }
-  if (account.status !== 'active') {
-    return res.status(403).json({ error: 'الحساب بانتظار اعتماد الإدارة أو اكتمال التحقق' });
-  }
-  res.json({ ok: true, message: 'تم تسجيل طلبك. اطلب رمز الدخول من الإدارة' });
+  const phone = clean(req.body?.phone, 40);
+  const requestedRole = req.body?.role;
+  if (!phone || !['passenger','driver'].includes(requestedRole)) return res.status(400).json({error:'أدخل رقم الجوال ونوع الحساب'});
+  const result = await pool.query(`SELECT id,role,status,lifecycle_state FROM mesh_accounts WHERE phone=$1 AND role=$2`,[phone,requestedRole]);
+  if (!result.rowCount) return res.status(404).json({error:'الحساب غير موجود'});
+  const account=result.rows[0];
+  if(account.lifecycle_state!=='open')return res.status(403).json({error:'الحساب مغلق أو موقوف ولا يمكن طلب رمز دخول'});
+  if(['blocked','rejected'].includes(account.status))return res.status(403).json({error:'الحساب موقوف أو مرفوض'});
+  if(account.status!=='active')return res.status(403).json({error:'الحساب بانتظار اعتماد الإدارة'});
+  res.json({ok:true,message:'تم تسجيل طلبك. اطلب رمز الدخول من الإدارة'});
 }));
 
 /* Verify one-time login code */
 app.post('/api/auth/verify-code', authAttemptLimiter, asyncHandler(async (req, res) => {
-  const nationalId = clean(req.body?.nationalId, 30);
+  const phone = clean(req.body?.phone, 40);
+  const requestedRole = req.body?.role;
   const code = clean(req.body?.code, 6);
-  if (!validNationalId(nationalId) || !/^\d{6}$/.test(code)) {
+  if (!phone || !['passenger','driver'].includes(requestedRole) || !/^\d{6}$/.test(code)) {
     return res.status(400).json({ error: 'بيانات التحقق غير صحيحة' });
   }
 
@@ -848,7 +795,7 @@ app.post('/api/auth/verify-code', authAttemptLimiter, asyncHandler(async (req, r
   try {
     await client.query('BEGIN');
     const accountResult = await client.query(
-      `SELECT * FROM mesh_accounts WHERE national_id = $1 FOR UPDATE`, [nationalId]
+      `SELECT * FROM mesh_accounts WHERE phone = $1 AND role = $2 FOR UPDATE`, [phone, requestedRole]
     );
     if (!accountResult.rowCount) {
       await client.query('ROLLBACK');
