@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="مشواري"><meta name="theme-color" content="#020d1b">
-<title>مشواري - تطبيق النقل الذكي</title><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""><script src="https://cdn.tailwindcss.com"></script>
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="مشواري السائق"><meta name="theme-color" content="#020d1b">
+<title>مشواري السائق</title><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""><script src="https://cdn.tailwindcss.com"></script>
 <style>
 :root{--bg:#f4f7f6;--card:#fff;--fg:#10251d;--muted:#64756e;--accent:#e9b949;--green:#064e3b}[data-theme=dark]{--bg:#07110e;--card:#101e19;--fg:#effff7;--muted:#a6b8af;--accent:#f3c34f;--green:#063e30}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:Tahoma,Arial,sans-serif}.card{background:var(--card);border:1px solid #80958a33;border-radius:18px;padding:16px}input:not([type=file]),select,textarea{display:block;width:100%;min-width:0;min-height:52px;padding:14px 15px;font-size:16px;line-height:1.4;border:1px solid #80958a77;border-radius:12px;background:var(--card);color:var(--fg);margin-top:8px;margin-bottom:8px}label{display:block;width:100%;font-size:14px;margin-top:12px}form{width:100%}form>label{width:100%}input[type=file]{display:none}button{border:0;border-radius:12px;padding:13px;font-weight:bold;cursor:pointer}.primary{background:var(--green);color:white}.gold{background:var(--accent);color:#17251e}.danger{background:#b91c1c;color:#fff}.muted{color:var(--muted)}.wrap{max-width:520px;min-height:100dvh;margin:auto;background:var(--bg);display:flex;flex-direction:column}header{background:#063d30;color:white;padding:18px;position:sticky;top:0;z-index:2}main{padding:15px;flex:1}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:9px}.notice{padding:11px;border-radius:10px;background:#e9b94922;margin:10px 0;font-size:13px}.hidden{display:none!important}label{display:block;font-size:13px;margin-top:9px}.small{font-size:12px}.upload-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px}.upload-actions button{min-height:48px;font-size:14px}.upload-name{display:block;min-height:20px;margin-top:7px;overflow-wrap:anywhere}.grid2{grid-template-columns:repeat(2,minmax(0,1fr))}@media(max-width:360px){.upload-actions{grid-template-columns:1fr}}
@@ -114,7 +114,7 @@ body.mw-passenger-map .mw-trip-next{min-height:58px!important}
 <div id="meshwariSplash" role="status" aria-live="polite" aria-label="تهيئة التطبيق">
  <div class="mw-splash-content">
   <img class="mw-splash-logo" src="/icon-512.png" alt="مشواري" onerror="this.style.display='none'">
-  <div class="mw-splash-title">مشواري</div>
+  <div class="mw-splash-title">مشواري السائق</div>
   <div class="mw-splash-status"><span class="mw-splash-spinner" aria-hidden="true"></span><span>تهيئة التطبيق</span></div>
  </div>
 </div>
@@ -136,7 +136,7 @@ body.mw-passenger-map .mw-trip-next{min-height:58px!important}
 <script src="/session-bundle.js"></script>
 <script>
 'use strict';
-const API='https://meshwari.onrender.com/api';const MESH_APP_ROLE='driver';let lang=localStorage.getItem('mw_lang')||'ar',theme=localStorage.getItem('mw_theme')||'dark',token=localStorage.getItem('mw_token')||'',account=null,chosenRole='',accountUnlocked=false;
+const API='/api';const MESH_APP_ROLE='driver';let lang=localStorage.getItem('mw_lang')||'ar',theme=localStorage.getItem('mw_theme')||'dark',token=localStorage.getItem('mw_token')||'',account=null,chosenRole='',accountUnlocked=false;
 let selectedPassengerVehicle='',passengerNegotiationTimer=null,passengerMap=null,passengerUserMarker=null,passengerPickupMarker=null,passengerDestinationMarker=null,passengerDriverLayer=null,passengerWatchId=null,passengerMapPosition=null,passengerMapRefreshTimer=null,passengerDestinationPosition=null,passengerSelectedPickupPosition=null,passengerPickupAddress='',passengerDestinationAddress='',passengerPickupLookupPending=false,passengerDestinationLookupPending=false,passengerRouteLayer=null,passengerRouteRequestPending=false,passengerRouteSignature='',passengerMapMode='pickup',passengerStops=[],passengerStopMarkers=[];
 let driverHomeMap=null,driverHomeMarker=null;
 document.body.dataset.theme=theme;const app=document.getElementById('app');

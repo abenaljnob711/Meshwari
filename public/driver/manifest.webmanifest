@@ -1,21 +1,25 @@
 {
   "id": "/driver/",
-  "name": "مشواري - السائق",
-  "short_name": "مشواري سائق",
+  "name": "مشواري السائق",
+  "short_name": "مشواري السائق",
   "description": "تطبيق مشواري المخصص للسائقين",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "/driver/",
   "scope": "/driver/",
   "display": "standalone",
-  "background_color": "#e9e9e9",
-  "theme_color": "#00c853",
+  "background_color": "#020d1b",
+  "theme_color": "#020d1b",
   "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
     {
       "src": "/icon-512.png",
       "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
+      "type": "image/png"
     }
   ]
 }
